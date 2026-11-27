@@ -70,6 +70,7 @@ model Token {
 
   createdAt DateTime @default(now()) @map("created_at")
 
+  @@index([userId])
   @@map("tokens")
 }
 
@@ -115,7 +116,7 @@ enum GroupChangeReason {
 model Student {
   id String @id @default(uuid())
 
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String? @unique @map("user_id")
 
   universityId Int @map("university_id") // Код закладу в ЄДЕБО
@@ -222,6 +223,7 @@ model Student {
   creditRecognitions CreditRecognition[]
   academicMobilities AcademicMobility[]
 
+  @@index([groupId])
   @@map("students")
 }
 
@@ -277,6 +279,9 @@ model StudentGroupHistory {
   reason    GroupChangeReason @default(EDEBO_SYNC)
   changedAt DateTime          @default(now()) @map("changed_at")
 
+  @@index([studentId])
+  @@index([fromGroupId])
+  @@index([toGroupId])
   @@map("student_group_history")
 }
 
@@ -284,7 +289,7 @@ model StudentGroupHistory {
 model Teacher {
   id String @id @default(uuid())
 
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String? @unique @map("user_id")
 
   personId Int @map("person_id") // Код картки фіз. особи в ЄДЕБО
@@ -1132,6 +1137,7 @@ model WorkingCurriculumComponentTerm {
   @@unique([workingCurriculumId, componentTermId])
   @@index([workingCurriculumId])
   @@index([teacherId])
+  @@index([componentTermId])
   @@map("working_curriculum_component_terms")
 }
 
@@ -1579,6 +1585,7 @@ model TeacherLoadSubjectAssignment {
   @@index([groupId])
   @@index([status])
   @@index([signedByDirectorId])
+  @@index([curriculumComponentTermId])
   @@map("teacher_load_subject_assignments")
 }
 
@@ -1652,6 +1659,7 @@ model DiplomaSupervisionAssignment {
   @@index([workingCurriculumId])
   @@index([teacherId])
   @@index([studentId])
+  @@index([curriculumComponentTermId])
   @@map("diploma_supervision_assignments")
 }
 
@@ -1766,8 +1774,9 @@ model ParentInfo {
 /// Журнал адміністративних змін — write-операції з персональними даними.
 model AuditLog {
   id     String @id @default(cuid())
-  userId String @map("user_id")
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Nullable + SetNull: видалення користувача не стирає журнал аудиту.
+  userId String? @map("user_id")
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   /// Тип дії: 'UPDATE_PARENT_INFO', тощо
   action     String
@@ -1892,6 +1901,7 @@ model ScheduleEntry {
   @@index([scheduleId])
   @@index([teacherId])
   @@index([classroomId])
+  @@index([curriculumComponentTermId])
   @@map("schedule_entries")
 }
 
@@ -2254,6 +2264,7 @@ model LessonSession {
   @@index([groupId, academicYear, semesterNumber])
   @@index([curriculumComponentTermId])
   @@index([date])
+  @@index([scheduleEntryId])
   @@map("lesson_sessions")
 }
 
