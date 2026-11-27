@@ -27,6 +27,7 @@ import { StudentProfileEntity } from './entities/student-profile.entity'
 import { regenerateSession } from './session.util'
 import { TotpService } from './two-factor-auth/totp.service'
 import { TwoFactorAuthService } from './two-factor-auth/two-factor-auth.service'
+import { effectiveTwoFactorMethod } from './two-factor-auth/two-factor-method.util'
 
 @Injectable()
 export class AuthService {
@@ -75,13 +76,7 @@ export class AuthService {
 			)
 		}
 
-		// Determine effective 2FA method.
-		// Backward-compat: if isTwoFactorEnabled=true but twoFactorMethod=NONE (pre-migration),
-		// treat as EMAIL so existing users are not locked out.
-		const method =
-			user.twoFactorMethod === 'NONE' && user.isTwoFactorEnabled
-				? 'EMAIL'
-				: user.twoFactorMethod
+		const method = effectiveTwoFactorMethod(user)
 
 		if (method === 'EMAIL') {
 			if (!dto.code) {
