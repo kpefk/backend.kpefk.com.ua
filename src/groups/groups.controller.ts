@@ -17,7 +17,6 @@ import {
 import { UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
-import { Roles } from '@/auth/decorators/roles.decorator'
 
 import { AssignCuratorDto } from './dto/assign-curator.dto'
 import { GroupsService } from './groups.service'
@@ -63,7 +62,10 @@ export class GroupsController {
 	})
 	@Patch(':id/curator')
 	@HttpCode(HttpStatus.OK)
-	@Roles(UserRole.ADMINISTRATOR)
+	// Саме @Authorization(...), а не голий @Roles(): клас має @Authorization()
+	// без ролей (лише AuthGuard), і без RolesGuard метадані @Roles ніхто не
+	// перевіряв — призначити куратора міг будь-який авторизований користувач.
+	@Authorization(UserRole.ADMINISTRATOR)
 	public assignCurator(
 		@Param('id') id: string,
 		@Body() dto: AssignCuratorDto
