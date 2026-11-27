@@ -98,6 +98,10 @@ graph LR
 | 14 | Low | CSRF — без токенів; захист `SameSite=Lax` + CORS allowlist + JSON body | — | Прийнятно для same-site схеми; задокументовано |
 | 15 | Low | Rate limit in-memory (per instance) | throttler | Прийнятно при 1 replica |
 | 16 | Info | `liquidjs`/`handlebars` critical у `bun audit` | `@nestjs-modules/mailer` | Недосяжні: template-адаптер не налаштовано, імпортів немає (перевірено) |
+| 17 | **High** | `PATCH /groups/:id/curator`: `@Roles(ADMINISTRATOR)` без `RolesGuard` (клас має `@Authorization()` без ролей) — призначати кураторів міг будь-який авторизований, зокрема студент | `src/groups/groups.controller.ts` | ✅ `@Authorization(ADMINISTRATOR)`; статичний тест усіх контролерів |
+| 18 | **High** | `POST/DELETE /staff/:teacherId/qualification-upgrades` без ролей — будь-хто міг додавати/видаляти записи підвищення кваліфікації будь-якого викладача | `src/staff/qualification-upgrades.controller.ts` | ✅ `STAFF_MANAGE_ROLES` (як атестації); читання — як і раніше |
+| 19 | Medium | `/staff`, `/staff/:id` віддавали всім ролям дату народження, стать, громадянство, код фізособи ЄДЕБО | `src/staff/staff.service.ts` | ✅ ці поля — лише керівництву; іншим ролям (розклад, кабінети, навантаження) — без них |
+| 20 | Low | Завідувач кабінету (TEACHER) може змінити `teacherId` свого кабінету (передати завідування) | `src/classroom/classroom.service.ts` | Не змінено — поведінка форми; за потреби обмежити поле адміністратором |
 
 Перевірено без знахідок: глобальний `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`,
 `transform`); raw SQL відсутній; `dangerouslySetInnerHTML` відсутній; helmet; generic 500 без
@@ -110,8 +114,14 @@ source maps.
 залишок critical — лише недосяжні liquidjs/handlebars. Frontend 137 (6 / 60) → 7 (0 / 5),
 залишок — build-time postcss/nanoid/source-map-js.
 
-**Не охоплено повністю:** IDOR-аудит усіх ~40 контролерів (доступ до чужих записів за ID)
-вручну не виконувався — див. H.
+**IDOR-аудит (2026-11-27):** AST-аналіз усіх 349 маршрутів (ролі, активність `RolesGuard`,
+кастомні guards) + ручна перевірка маршрутів з `:id`, доступних STUDENT/TEACHER або будь-якому
+авторизованому. Перевірено без знахідок: оцінки й відвідуваність студента (для STUDENT `studentId`
+підмінюється власним), редагування занять/оцінок лише своїм викладачем (`assertCanEditLesson`,
+`assertCanGrade`), скасування вибіркових (перевірка власника), опитування (цільові групи),
+кабінети (`checkEditAccess`), маршрути старости/куратора (`GroupLeaderGuard` + студент у групі).
+Знахідки 17–20 вище. Регресійний тест `src/auth/route-access.spec.ts` падає, якщо будь-який
+маршрут оголошує ролі без `RolesGuard`.
 
 ---
 
@@ -201,7 +211,7 @@ git-ігноровані чернетки; у чистому clone (як у CI) 
 | 5 | Frontend lint: 35 успадкованих помилок (CI lint-job червоний) | Окремий PR: прибрати `setState` у `useEffect` (скидання стану діалогів через `key`/обробники), екранувати лапки |
 | 6 | Backend лише 1 replica (cron без lock, throttler in-memory) | За потреби масштабування: `pg_try_advisory_lock` навколо cron + Redis-storage для throttler |
 | 7 | Міграції виконує роль застосунку (має DDL у своїй схемі) | Окремий Dokploy-сервіс/job з owner-роллю для `migrate deploy` + app-роль лише DML |
-| 8 | IDOR-аудит усіх контролерів не виконано | Окремий security review: перевірка належності ресурсу поточному користувачу для маршрутів з `:id` (профілі, плани, оцінки, відвідуваність) |
+| 8 | Довідкові дані (навчальні плани, розклад, групи без ПІБ-деталей, кабінети) відкриті всім авторизованим | Свідомо (потрібні студентам і викладачам); переглядати при додаванні нових полів з персональними даними |
 | 9 | Образ backend 1.32 GB (googleapis, Prisma CLI/engines у prod deps) | Окремий install-шар лише з `prisma` для міграцій або видалення `@prisma/studio-core`/`@prisma/dev` з runtime |
 | 10 | Немає тестів frontend | Додати мінімальні e2e (Playwright) для входу/навігації в CI |
 | 11 | Swagger попереджає про дубль DTO `ImportCommitDto` | Перейменувати один із класів (diploma vs teacher-load) |

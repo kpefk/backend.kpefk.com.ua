@@ -6,15 +6,19 @@ import {
 	ApiResponse,
 	ApiTags
 } from '@nestjs/swagger'
-import { Teacher } from '@prisma/client'
+import { UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
+import { Authorized } from '@/auth/decorators/authorized.decorator'
 
-import { StaffService } from './staff.service'
+import { StaffService, type StaffView } from './staff.service'
 
 /**
  * Контролер для роботи зі списком викладачів.
- * Дані доступні будь-якому авторизованому користувачу.
+ * Список доступний будь-якому авторизованому користувачу (імена потрібні
+ * розкладу, кабінетам, навантаженню), але особисті дані (дата народження,
+ * стать, громадянство, код фізособи ЄДЕБО) — лише керівництву
+ * (STAFF_MANAGE_ROLES), див. StaffService.toView().
  * Синхронізація з ЄДЕБО — окремий маршрут POST /edbo/sync/staff (тільки адміністратор).
  */
 @ApiTags('Викладачі')
@@ -34,8 +38,10 @@ export class StaffController {
 	@ApiResponse({ status: 401, description: 'Не авторизований' })
 	@Get()
 	@HttpCode(HttpStatus.OK)
-	public async findAll(): Promise<Teacher[]> {
-		return this.staffService.findAll()
+	public async findAll(
+		@Authorized('role') role: UserRole
+	): Promise<StaffView[]> {
+		return this.staffService.findAll(role)
 	}
 
 	/**
@@ -48,7 +54,10 @@ export class StaffController {
 	@ApiResponse({ status: 404, description: 'Викладача не знайдено' })
 	@Get(':id')
 	@HttpCode(HttpStatus.OK)
-	public async findById(@Param('id') id: string): Promise<Teacher> {
-		return this.staffService.findById(id)
+	public async findById(
+		@Param('id') id: string,
+		@Authorized('role') role: UserRole
+	): Promise<StaffView> {
+		return this.staffService.findById(id, role)
 	}
 }

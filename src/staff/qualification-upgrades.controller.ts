@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
+import { STAFF_MANAGE_ROLES } from './attestations.constants'
 import { CreateQualificationUpgradeDto } from './dto/create-qualification-upgrade.dto'
 import { QualificationUpgradesService } from './qualification-upgrades.service'
 
@@ -36,6 +37,9 @@ export class QualificationUpgradesController {
 
 	@ApiOperation({ summary: 'Додати запис підвищення кваліфікації' })
 	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
+	// Читати може будь-хто з авторизованих (картка викладача), змінювати —
+	// лише керівництво, як і атестації.
+	@Authorization(...STAFF_MANAGE_ROLES)
 	@Post()
 	@HttpCode(HttpStatus.CREATED)
 	public create(
@@ -48,6 +52,7 @@ export class QualificationUpgradesController {
 	@ApiOperation({ summary: 'Видалити запис підвищення кваліфікації' })
 	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
 	@ApiParam({ name: 'id', description: 'ID запису' })
+	@Authorization(...STAFF_MANAGE_ROLES)
 	@Delete(':id')
 	@HttpCode(HttpStatus.OK)
 	public remove(
