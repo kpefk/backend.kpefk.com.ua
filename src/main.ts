@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { NestFactory, Reflector } from '@nestjs/core'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { RedisStore } from 'connect-redis'
 import cookieParser from 'cookie-parser'
@@ -50,11 +51,20 @@ function assertStrongSecrets(configService: ConfigService): void {
 }
 
 async function bootstrap() {
-	const app = await NestFactory.create(AppModule)
+	const app = await NestFactory.create<NestExpressApplication>(AppModule)
 
 	const configService = app.get(ConfigService)
 
 	assertStrongSecrets(configService)
+
+	// TLS термінується на Traefik (Dokploy). Довіряємо рівно TRUST_PROXY хопам:
+	// тоді req.secure/req.ip беруться з X-Forwarded-*, Secure-кука сесії
+	// видається, а rate limiter рахує реальний IP клієнта, а не IP проксі.
+	// Більше хопів, ніж є насправді, дозволило б підробити IP заголовком.
+	const trustProxyHops = Number(configService.get<string>('TRUST_PROXY') ?? 0)
+	if (trustProxyHops > 0) {
+		app.set('trust proxy', trustProxyHops)
+	}
 
 	// Security headers (helmet). crossOriginResourcePolicy: 'cross-origin' обовʼязковий:
 	// фронтенд живе на іншому origin і вантажить фото/PDF кабінетів напряму через <img> —
@@ -191,7 +201,12 @@ async function bootstrap() {
 		exposedHeaders: ['set-cookie']
 	})
 
-	await app.listen(configService.getOrThrow<number>('APPLICATION_PORT'))
+	// 0.0.0.0 явно: у контейнері застосунок має бути досяжним для Traefik
+	// через мережу Docker, а не лише з loopback.
+	await app.listen(
+		configService.getOrThrow<number>('APPLICATION_PORT'),
+		'0.0.0.0'
+	)
 
 	// Тір і його ключові запобіжники — в лог на старті. Інцидент «а чому staging
 	// пише в ЄДЕБО» має діагностуватись першим рядком логу, а не розслідуванням.
@@ -210,20 +225,22 @@ async function bootstrap() {
  * глобального exception-фільтра (фільтр ловить лише те, що сталося в межах
  * обробки HTTP-запиту).
  *
- * `unhandledRejection` лише логуємо: обірваний promise у фоновому cron'і не
- * привід вбивати інстанс, який обслуговує запити. `uncaughtException` —
- * навпаки: після нього стан процесу недостовірний, тому коректно гасимо
- * процес і віддаємо оркестратору перезапустити (enableShutdownHooks вже
- * забезпечує закриття з'єднань Prisma).
+ * Обидва випадки завершують процес з кодом 1: після необробленої помилки
+ * стан процесу недостовірний (напр. зависла транзакція чи напівзаписаний
+ * sync), а Dokploy/Docker (`restart: unless-stopped`) перезапустить контейнер
+ * у чистому стані. Це також поведінка Node за замовчуванням для
+ * `unhandledRejection` (--unhandled-rejections=throw), яку раніше глушив
+ * обробник, що лише логував.
  */
 function registerProcessHandlers(): void {
 	const logger = new Logger('Process')
 
 	process.on('unhandledRejection', (reason: unknown) => {
 		logger.error(
-			'Unhandled promise rejection',
+			'Unhandled promise rejection — зупиняємо процес',
 			reason instanceof Error ? reason.stack : String(reason)
 		)
+		process.exit(1)
 	})
 
 	process.on('uncaughtException', (error: Error) => {

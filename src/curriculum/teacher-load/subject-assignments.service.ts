@@ -1027,6 +1027,7 @@ export class SubjectAssignmentsService {
 					// C1 [HARD BLOCK]: ліміт 720 × rate по effectiveTeacher (за весь рік)
 					await this.assertTeacherHoursWithinLimit(
 						wc.academicYear,
+						false,
 						tx
 					)
 

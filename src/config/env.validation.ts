@@ -36,7 +36,7 @@ const numericString = (label: string) =>
 /** Обов'язковий непорожній рядок (секрети, логіни, ідентифікатори). */
 const required = (label: string) => z.string().min(1, `${label} не задано`)
 
-export const envSchema = z.looseObject({
+const envShape = z.looseObject({
 	NODE_ENV: z.enum(['development', 'production', 'test'], {
 		message: "NODE_ENV має бути 'development' | 'production' | 'test'"
 	}),
@@ -58,6 +58,11 @@ export const envSchema = z.looseObject({
 	SESSION_HTTP_ONLY: z.enum(['true', 'false']),
 	SESSION_SECURE: z.enum(['true', 'false']),
 	SESSION_FOLDER: required('SESSION_FOLDER'),
+	/**
+	 * Кількість довірених reverse-proxy перед застосунком (Express `trust proxy`).
+	 * За Traefik у Dokploy — `1`. Не задано — проксі не довіряємо (локальний запуск).
+	 */
+	TRUST_PROXY: numericString('TRUST_PROXY').optional(),
 	/** Ключ шифрування TOTP-секретів; якщо не задано — береться SESSION_SECRET. */
 	AUTH_SECRET: z.string().optional(),
 
@@ -103,4 +108,33 @@ export const envSchema = z.looseObject({
 		.string()
 		.min(32, 'VSTUP_INTEGRATION_KEY має бути не коротшим за 32 символи')
 		.optional()
+})
+
+/**
+ * Міжпольові правила, які не виражаються схемою окремої змінної.
+ */
+export const envSchema = envShape.superRefine((env, ctx) => {
+	// Production обслуговується лише по HTTPS: кука сесії без Secure пішла б
+	// відкритим каналом при будь-якому випадковому HTTP-запиті.
+	if (env.NODE_ENV === 'production' && env.SESSION_SECURE !== 'true') {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['SESSION_SECURE'],
+			message: "У production SESSION_SECURE має бути 'true'"
+		})
+	}
+	// TLS термінується на проксі (Traefik): без `trust proxy` Express бачить
+	// req.secure === false і express-session мовчки НЕ видає Secure-куку —
+	// логін «успішний», але сесія не зберігається. Ловимо це на старті.
+	if (
+		env.SESSION_SECURE === 'true' &&
+		(env.TRUST_PROXY === undefined || Number(env.TRUST_PROXY) < 1)
+	) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['TRUST_PROXY'],
+			message:
+				'SESSION_SECURE=true потребує TRUST_PROXY ≥ 1 (кількість проксі перед застосунком, за Traefik — 1)'
+		})
+	}
 })

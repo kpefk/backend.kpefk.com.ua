@@ -12,7 +12,8 @@ export class GoogleDriveService {
 	private readonly logger = new Logger(GoogleDriveService.name)
 	private readonly drive: drive_v3.Drive
 	private readonly rootFolderId: string
-	private readonly port: string
+	/** Публічна адреса бекенду без кінцевого `/` — база для проксі-URL файлів. */
+	private readonly publicBaseUrl: string
 
 	public constructor(private readonly configService: ConfigService) {
 		const auth = new google.auth.GoogleAuth({
@@ -31,7 +32,11 @@ export class GoogleDriveService {
 		this.rootFolderId = this.configService.getOrThrow<string>(
 			'GOOGLE_DRIVE_FOLDER_ID'
 		)
-		this.port = this.configService.getOrThrow<string>('APPLICATION_PORT')
+		// URL зберігається в БД і віддається браузеру, тож має бути публічною
+		// адресою (https://backend.kpefk.com.ua), а не localhost:порт контейнера.
+		this.publicBaseUrl = this.configService
+			.getOrThrow<string>('APPLICATION_URL')
+			.replace(/\/+$/, '')
 	}
 
 	// ── Folders ─────────────────────────────────────────────────────
@@ -115,7 +120,7 @@ export class GoogleDriveService {
 				requestBody: { role: 'reader', type: 'anyone' }
 			})
 
-			const url = `http://localhost:${this.port}/classrooms/photos/${googleFileId}`
+			const url = `${this.publicBaseUrl}/classrooms/photos/${googleFileId}`
 			return { url, googleFileId }
 		} catch (error) {
 			this.logger.error('Photo upload failed', error)
@@ -156,7 +161,7 @@ export class GoogleDriveService {
 				requestBody: { role: 'reader', type: 'anyone' }
 			})
 
-			const url = `http://localhost:${this.port}/classrooms/passport/${googleFileId}`
+			const url = `${this.publicBaseUrl}/classrooms/passport/${googleFileId}`
 			return { url, googleFileId }
 		} catch (error) {
 			this.logger.error('Passport upload failed', error)
