@@ -31,6 +31,8 @@ WORKDIR /app
 # ── deps: повний набір залежностей для збірки ──
 FROM base AS deps
 COPY package.json bun.lock ./
+# xlsx ставиться з вендореного офіційного tarball SheetJS (у npm фіксу немає).
+COPY vendor ./vendor
 RUN --mount=type=cache,target=/root/.bun/install/cache \
 	bun install --frozen-lockfile
 
@@ -44,6 +46,8 @@ RUN bun x prisma generate && bun run build
 # `prisma` свідомо у dependencies: CLI потрібен у runtime для `migrate deploy`.
 FROM base AS prod-deps
 COPY package.json bun.lock ./
+# xlsx ставиться з вендореного офіційного tarball SheetJS (у npm фіксу немає).
+COPY vendor ./vendor
 RUN --mount=type=cache,target=/root/.bun/install/cache \
 	bun install --frozen-lockfile --production
 # prisma.config.ts імпортує src/config/environment.ts (завантаження env-файлів тіра).
