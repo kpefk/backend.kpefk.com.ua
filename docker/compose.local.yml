@@ -5,10 +5,14 @@
 # піднімає одноразові postgres/redis і backend-образ, щоб перевірити:
 # `migrate deploy` на чистій БД, healthcheck, graceful shutdown.
 #
-#   docker compose -f docker-compose.local.yml up --build -d
-#   docker compose -f docker-compose.local.yml ps          # backend → healthy
+#   docker compose -f docker/compose.local.yml up --build -d --wait
+#   docker compose -f docker/compose.local.yml ps          # backend → healthy
 #   curl http://127.0.0.1:4000/health/ready
-#   docker compose -f docker-compose.local.yml down -v     # прибрати томи
+#   docker compose -f docker/compose.local.yml down -v     # прибрати томи
+#
+# Файл свідомо лежить у docker/, а не в корені: compose читає `.env` з каталогу
+# compose-файлу для інтерполяції, а в корені лежить справжній `.env` із
+# секретами розробника — локальний стенд не повинен його торкатися.
 #
 # Усі значення нижче — placeholder'и для локального стенду, не секрети.
 # Зовнішні сервіси (SMTP, Google, ЄДЕБО) тут недоступні — на старт це не впливає.
@@ -40,7 +44,8 @@ services:
             retries: 10
 
     backend:
-        build: .
+        build:
+            context: ..
         image: kpefk-backend:local
         depends_on:
             db:

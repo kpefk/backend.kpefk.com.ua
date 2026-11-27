@@ -41,5 +41,6 @@ logs
 # Окремий деплой (edbo-proxy має власний build context і ключі)
 deploy
 docker-compose*.yml
+docker/compose*.yml
 Dockerfile
 .dockerignore
