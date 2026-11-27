@@ -3,13 +3,13 @@ import {
 	ConflictException,
 	Injectable,
 	InternalServerErrorException,
-	NotFoundException,
 	UnauthorizedException
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Student, User, UserRole } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { Request, Response } from 'express'
+import { randomBytes } from 'node:crypto'
 
 import {
 	EdboPersonDocument,
@@ -29,8 +29,18 @@ import { TotpService } from './two-factor-auth/totp.service'
 import { TwoFactorAuthService } from './two-factor-auth/two-factor-auth.service'
 import { effectiveTwoFactorMethod } from './two-factor-auth/two-factor-method.util'
 
+/** Єдине повідомлення для всіх невдалих спроб входу (без enumeration). */
+export const INVALID_CREDENTIALS_MESSAGE =
+	'Невірний email або пароль. Перевірте введені дані або відновіть пароль.'
+
 @Injectable()
 export class AuthService {
+	/**
+	 * Хеш випадкового пароля для вирівнювання часу відповіді, коли
+	 * користувача не знайдено. Обчислюється один раз на процес, лінива ініціалізація.
+	 */
+	private dummyPasswordHash?: Promise<string>
+
 	public constructor(
 		private readonly userService: UserService,
 		private readonly configService: ConfigService,
@@ -47,8 +57,10 @@ export class AuthService {
 	 * @param req - The Express request object.
 	 * @param dto - The user login data (email, password, optional 2FA code).
 	 * @returns The user or a message about the need for a 2FA code.
-	 * @throws NotFoundException if the user is not found.
-	 * @throws UnauthorizedException if the password is incorrect or account is deactivated.
+	 * @throws UnauthorizedException with one generic message if the email is unknown,
+	 *         the account has no password or the password is wrong (no account
+	 *         enumeration); a separate message for a deactivated account is
+	 *         returned only after a correct password.
 	 */
 	public async login(
 		req: Request,
@@ -56,23 +68,22 @@ export class AuthService {
 	): Promise<{ message: string } | { user: UserEntity }> {
 		const user = await this.userService.findByEmail(dto.email!)
 
-		if (!user || !user.password) {
-			throw new NotFoundException(
-				'Користувача не знайдено. Будь ласка, перевірте введені дані.'
-			)
+		// Невідомий email, акаунт без пароля (лише OAuth) і хибний пароль дають
+		// ОДНАКОВУ відповідь, а argon2.verify виконується в усіх трьох випадках
+		// (з фіктивним хешем, якщо справжнього немає) — інакше за текстом або
+		// часом відповіді можна перебирати, чи зареєстрована адреса.
+		const passwordHash =
+			user?.password ?? (await this.getDummyPasswordHash())
+		const isValidPassword = await verify(passwordHash, dto.password!)
+
+		if (!user || !user.password || !isValidPassword) {
+			throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE)
 		}
 
+		// Статус акаунта розкриваємо лише тому, хто вже довів знання пароля.
 		if (!user.isActive) {
 			throw new UnauthorizedException(
 				'Ваш акаунт деактивовано. Зверніться до адміністратора.'
-			)
-		}
-
-		const isValidPassword = await verify(user.password, dto.password!)
-
-		if (!isValidPassword) {
-			throw new UnauthorizedException(
-				'Невірний пароль. Будь ласка, спробуйте ще раз або відновіть пароль.'
 			)
 		}
 
@@ -475,5 +486,11 @@ export class AuthService {
 				'Не вдалося зберегти сесію. Будь ласка, перевірте налаштування сесії.'
 			)
 		}
+	}
+
+	/** Фіктивний argon2-хеш (ті ж параметри, що й у справжніх паролів). */
+	private getDummyPasswordHash(): Promise<string> {
+		this.dummyPasswordHash ??= hash(randomBytes(32).toString('hex'))
+		return this.dummyPasswordHash
 	}
 }
