@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
+import { redactUrl } from '../logging/redact-url'
+
 /**
  * Глобальний фільтр винятків.
  *
@@ -65,7 +67,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
 			? exception.getStatus()
 			: HttpStatus.INTERNAL_SERVER_ERROR
 
-		const route = `${request.method} ${request.originalUrl}`
+		// Для логів: без значень чутливих query-параметрів (OAuth code/state,
+		// токени) і з correlation ID, який клієнт бачить у X-Request-Id.
+		const route = `${request.method} ${redactUrl(request.originalUrl)} [req ${request.requestId ?? '-'}]`
 
 		if (!isHttpException && isExposedClientError(exception)) {
 			this.logger.warn(

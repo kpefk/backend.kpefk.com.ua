@@ -18,6 +18,8 @@ import { AppModule } from './app.module'
 import { APP_ENV, APP_POLICY } from './config/environment'
 import { AllExceptionsFilter } from './libs/common/filters/all-exceptions.filter'
 import { DecimalSerializerInterceptor } from './libs/common/interceptors/decimal-serializer.interceptor'
+import { createAppLogger } from './libs/common/logging/app-logger'
+import { requestIdMiddleware } from './libs/common/middleware/request-id.middleware'
 import { TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT } from './libs/common/upload-limits'
 import { ms, StringValue } from './libs/common/utils/ms.util'
 import { parseBoolean } from './libs/common/utils/parse-boolean.util'
@@ -51,7 +53,9 @@ function assertStrongSecrets(configService: ConfigService): void {
 }
 
 async function bootstrap() {
-	const app = await NestFactory.create<NestExpressApplication>(AppModule)
+	const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+		logger: createAppLogger()
+	})
 
 	const configService = app.get(ConfigService)
 
@@ -65,6 +69,10 @@ async function bootstrap() {
 	if (trustProxyHops > 0) {
 		app.set('trust proxy', trustProxyHops)
 	}
+
+	// Першим: correlation ID має бути і в логах помилок, і у відповіді навіть
+	// для запитів, які відсіє наступне middleware.
+	app.use(requestIdMiddleware)
 
 	// Security headers (helmet). crossOriginResourcePolicy: 'cross-origin' обовʼязковий:
 	// фронтенд живе на іншому origin і вантажить фото/PDF кабінетів напряму через <img> —
@@ -88,8 +96,9 @@ async function bootstrap() {
 	})
 
 	// Логуємо runtime-помилки зʼєднання, щоб клієнт redis не кидав unhandled error.
+	const redisLogger = new Logger('Redis')
 	redis.on('error', (err: Error) =>
-		console.error('[Redis] connection error:', err.message)
+		redisLogger.error(`Session store connection error: ${err.message}`)
 	)
 
 	// Fail-fast: без робочого Redis session-store не працює, і запити, що зберігають
@@ -251,7 +260,10 @@ function registerProcessHandlers(): void {
 
 registerProcessHandlers()
 
-bootstrap().catch(error => {
-	console.error('Application failed to start', error)
+bootstrap().catch((error: unknown) => {
+	new Logger('Bootstrap').fatal(
+		'Application failed to start',
+		error instanceof Error ? error.stack : String(error)
+	)
 	process.exit(1)
 })

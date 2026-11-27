@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { LOG_LEVELS } from '@/libs/common/logging/app-logger'
+
 // Побічний ефект імпорту: `environment` застосовує env-файли тіра
 // (`.env.<tier>`, потім базовий `.env`) у process.env. Порядок критичний —
 // ConfigModule.forRoot() валідує process.env уже в момент обчислення метаданих
@@ -63,6 +65,10 @@ const envShape = z.looseObject({
 	 * За Traefik у Dokploy — `1`. Не задано — проксі не довіряємо (локальний запуск).
 	 */
 	TRUST_PROXY: numericString('TRUST_PROXY').optional(),
+
+	// ── Логування ────────────────────────────────────────────────────
+	/** Мінімальний рівень логів; не задано — debug у development, log в інших тірах. */
+	LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
 	/** Ключ шифрування TOTP-секретів; якщо не задано — береться SESSION_SECRET. */
 	AUTH_SECRET: z.string().optional(),
 

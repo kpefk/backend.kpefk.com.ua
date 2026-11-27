@@ -36,6 +36,11 @@ export interface EnvironmentPolicy {
 	readonly enforceStrongSecrets: boolean
 	/** Послаблений CSP — потрібен, щоб працював Swagger UI. */
 	readonly relaxContentSecurityPolicy: boolean
+	/**
+	 * Логи у форматі JSON (один об'єкт на рядок) для збирачів логів у
+	 * контейнерному середовищі. Локально — читабельний кольоровий текст.
+	 */
+	readonly structuredLogs: boolean
 }
 
 const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
@@ -45,7 +50,8 @@ const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 		enforceRecaptcha: false,
 		secureMailTransport: false,
 		enforceStrongSecrets: false,
-		relaxContentSecurityPolicy: true
+		relaxContentSecurityPolicy: true,
+		structuredLogs: false
 	},
 	test: {
 		// Staging працює на копії реальних даних і з реальними обліковими
@@ -57,7 +63,8 @@ const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 		// розліталися реальним здобувачам, MAIL_* має вказувати на тестову скриньку.
 		secureMailTransport: true,
 		enforceStrongSecrets: true,
-		relaxContentSecurityPolicy: true
+		relaxContentSecurityPolicy: true,
+		structuredLogs: true
 	},
 	production: {
 		allowEdboWrites: true,
@@ -65,7 +72,8 @@ const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 		enforceRecaptcha: true,
 		secureMailTransport: true,
 		enforceStrongSecrets: true,
-		relaxContentSecurityPolicy: false
+		relaxContentSecurityPolicy: false,
+		structuredLogs: true
 	}
 }
 
