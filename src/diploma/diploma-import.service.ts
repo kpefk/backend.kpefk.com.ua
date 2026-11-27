@@ -3,7 +3,11 @@ import type { Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
-import { type ParsedDiplomaOrder, parseDiplomaXml } from './diploma-xml.parser'
+import {
+	looksLikeXml,
+	type ParsedDiplomaOrder,
+	parseDiplomaXml
+} from './diploma-xml.parser'
 import { ImportCommitDto } from './dto/diploma.dto'
 
 @Injectable()
@@ -164,7 +168,23 @@ export class DiplomaImportService {
 
 	private parse(file: Express.Multer.File): ParsedDiplomaOrder[] {
 		if (!file?.buffer) throw new BadRequestException('Файл не завантажено.')
-		const orders = parseDiplomaXml(file.buffer)
+		// Перевірка вмісту, а не лише розширення/MIME від клієнта: у XML немає
+		// magic bytes (FileTypeValidator його не розпізнає), тож перевіряємо,
+		// що це текстова розмітка, а не довільний бінарний файл.
+		if (!looksLikeXml(file.buffer)) {
+			throw new BadRequestException(
+				'Очікується XML-файл вивантаження ЄДЕБО.'
+			)
+		}
+		let orders: ParsedDiplomaOrder[]
+		try {
+			orders = parseDiplomaXml(file.buffer)
+		} catch (error) {
+			this.logger.warn(
+				`Невалідний XML ЄДЕБО: ${error instanceof Error ? error.message : String(error)}`
+			)
+			throw new BadRequestException('Не вдалося розібрати XML-файл.')
+		}
 		if (orders.length === 0) {
 			throw new BadRequestException(
 				'У XML не знайдено жодного <Document>.'
