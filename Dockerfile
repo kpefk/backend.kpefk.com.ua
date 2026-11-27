@@ -62,8 +62,12 @@ RUN apt-get update \
 	&& apt-get install -y --no-install-recommends openssl ca-certificates tini \
 	&& rm -rf /var/lib/apt/lists/*
 
+# CHECKPOINT_DISABLE — Prisma CLI не звертається до checkpoint.prisma.io
+# (перевірка оновлень/телеметрія) під час `migrate deploy` у production.
 ENV NODE_ENV=production \
-	APPLICATION_PORT=4000
+	APPLICATION_PORT=4000 \
+	CHECKPOINT_DISABLE=1 \
+	PRISMA_HIDE_UPDATE_MESSAGE=1
 
 WORKDIR /app
 
