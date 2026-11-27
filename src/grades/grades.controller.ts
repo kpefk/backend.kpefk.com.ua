@@ -6,6 +6,7 @@ import {
 	HttpCode,
 	HttpStatus,
 	Param,
+	ParseEnumPipe,
 	Patch,
 	Post,
 	Query,
@@ -18,7 +19,7 @@ import {
 	ApiResponse,
 	ApiTags
 } from '@nestjs/swagger'
-import { UserRole } from '@prisma/client'
+import { GradeSheetKind, UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
@@ -173,18 +174,27 @@ export class GradesController {
 	@ApiOperation({ summary: 'Згенерувати відомість (.docx)' })
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true })
+	@ApiQuery({
+		name: 'kind',
+		required: false,
+		enum: GradeSheetKind,
+		description: 'Відомість журналу: основна / перескладання / комісійна'
+	})
 	@ApiResponse({ status: 200, description: '.docx файл відомості' })
 	@Get('vidomist/:componentTermId')
 	public async generateVidomist(
 		@Param('componentTermId') componentTermId: string,
 		@Query('groupId') groupId: string,
 		@Query('academicYear') academicYear: string,
-		@Res() res: Response
+		@Res() res: Response,
+		@Query('kind', new ParseEnumPipe(GradeSheetKind, { optional: true }))
+		kind?: GradeSheetKind
 	) {
 		const { buffer, filename } = await this.vidomistService.generate(
 			componentTermId,
 			groupId,
-			academicYear
+			academicYear,
+			kind
 		)
 		const asciiName = filename.replace(/[^\x20-\x7E]/g, '_')
 		res.set({

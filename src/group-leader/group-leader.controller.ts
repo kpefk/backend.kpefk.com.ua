@@ -6,6 +6,7 @@ import {
 	HttpStatus,
 	Param,
 	Put,
+	Query,
 	Req,
 	Res,
 	UseGuards
@@ -16,7 +17,9 @@ import type { Request, Response } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
+import { AttendancePeriodQueryDto } from './dto/attendance-period-query.dto'
 import { UpdateParentInfoDto } from './dto/update-parent-info.dto'
+import { GroupAttendanceService } from './group-attendance.service'
 import { GroupLeaderService } from './group-leader.service'
 import { GroupLeaderGuard } from './guards/group-leader.guard'
 
@@ -25,15 +28,61 @@ import { GroupLeaderGuard } from './guards/group-leader.guard'
 @Controller()
 @Authorization()
 export class GroupLeaderController {
-	public constructor(private readonly service: GroupLeaderService) {}
+	public constructor(
+		private readonly service: GroupLeaderService,
+		private readonly attendance: GroupAttendanceService
+	) {}
 
 	// ── My groups ──────────────────────────────────────────────────────────────
 
-	@ApiOperation({ summary: 'Групи, де поточний викладач є куратором' })
+	@ApiOperation({
+		summary:
+			'Групи «Моєї групи»: власна (куратор) + групи закріплених спеціальностей (завідувач відділення)'
+	})
 	@Get('group-leader/my-groups')
 	@HttpCode(HttpStatus.OK)
-	public getMyGroups(@Req() req: Request & { user: { id: string } }) {
-		return this.service.getMyGroups(req.user.id)
+	public getMyGroups(
+		@Req() req: Request & { user: { id: string; role: UserRole } },
+		@Query() query: AttendancePeriodQueryDto
+	) {
+		return this.service.getMyGroups(req.user.id, req.user.role, query.month)
+	}
+
+	// ── Attendance (guarded by GroupLeaderGuard) ──────────────────────────────
+
+	@ApiOperation({
+		summary:
+			'Відвідуваність групи за місяць (?month=YYYY-MM) або з початку навчального року'
+	})
+	@ApiParam({ name: 'groupId' })
+	@UseGuards(GroupLeaderGuard)
+	@Get('group-leader/:groupId/attendance')
+	@HttpCode(HttpStatus.OK)
+	public getGroupAttendance(
+		@Param('groupId') groupId: string,
+		@Query() query: AttendancePeriodQueryDto
+	) {
+		return this.attendance.groupAttendance(groupId, query.month)
+	}
+
+	@ApiOperation({
+		summary: 'Відвідуваність студента з початку навчального року'
+	})
+	@ApiParam({ name: 'groupId' })
+	@ApiParam({ name: 'studentId' })
+	@UseGuards(GroupLeaderGuard)
+	@Get('group-leader/:groupId/students/:studentId/attendance')
+	@HttpCode(HttpStatus.OK)
+	public getStudentAttendance(
+		@Param('groupId') groupId: string,
+		@Param('studentId') studentId: string,
+		@Query() query: AttendancePeriodQueryDto
+	) {
+		return this.attendance.studentAttendance(
+			groupId,
+			studentId,
+			query.month
+		)
 	}
 
 	// ── Students (guarded by GroupLeaderGuard) ────────────────────────────────
@@ -126,9 +175,14 @@ export class GroupLeaderController {
 	@HttpCode(HttpStatus.OK)
 	public getParentInfoAdmin(
 		@Param('studentId') studentId: string,
-		@Req() req: Request & { user: { id: string } }
+		@Req() req: Request & { user: { id: string; role: UserRole } }
 	) {
-		return this.service.getParentInfoAdmin(studentId, req.user.id, req)
+		return this.service.getParentInfoAdmin(
+			studentId,
+			req.user.id,
+			req.user.role,
+			req
+		)
 	}
 
 	@ApiOperation({ summary: '(Адмін) Оновити контакти батьків студента' })
@@ -144,12 +198,13 @@ export class GroupLeaderController {
 	public upsertParentInfoAdmin(
 		@Param('studentId') studentId: string,
 		@Body() dto: UpdateParentInfoDto,
-		@Req() req: Request & { user: { id: string } }
+		@Req() req: Request & { user: { id: string; role: UserRole } }
 	) {
 		return this.service.upsertParentInfoAdmin(
 			studentId,
 			dto,
 			req.user.id,
+			req.user.role,
 			req
 		)
 	}

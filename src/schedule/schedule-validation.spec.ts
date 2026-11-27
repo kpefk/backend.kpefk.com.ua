@@ -23,7 +23,7 @@ const TERM_ID = '22222222-2222-4222-8222-222222222222'
 
 interface PrismaMockOptions {
 	/** Результат пошуку робочого терміна РНП; null = дисципліни немає в плані. */
-	workingTerm?: { subgroupCount: number } | null
+	workingTerm?: { subgroupCount: number; componentType?: string } | null
 	/** Заняття для swapEntries: [A, B]. */
 	swapPair?: [{ scheduleId: string }, { scheduleId: string }]
 	/** Заняття для updateEntry. */
@@ -50,7 +50,17 @@ function makeService(
 				.mockResolvedValue({ workingCurriculumId: WC_ID })
 		},
 		workingCurriculumComponentTerm: {
-			findFirst: jest.fn().mockResolvedValue(workingTerm)
+			findFirst: jest.fn().mockResolvedValue(
+				workingTerm && {
+					subgroupCount: workingTerm.subgroupCount,
+					componentTerm: {
+						component: {
+							componentType:
+								workingTerm.componentType ?? 'DISCIPLINE'
+						}
+					}
+				}
+			)
 		},
 		workingCurriculum: {
 			findUnique: jest.fn().mockResolvedValue({
@@ -132,8 +142,23 @@ describe('createEntry — дисципліна має бути в РНП гру�
 				componentTermId: TERM_ID,
 				componentTerm: { semesterNumber: 3 }
 			},
-			select: { subgroupCount: true }
+			select: {
+				subgroupCount: true,
+				componentTerm: {
+					select: { component: { select: { componentType: true } } }
+				}
+			}
 		})
+	})
+
+	it('практика парами не ставиться → BadRequestException', async () => {
+		const { service, prisma } = makeService({
+			workingTerm: { subgroupCount: 1, componentType: 'PRACTICE' }
+		})
+		await expect(service.createEntry(createDto())).rejects.toBeInstanceOf(
+			BadRequestException
+		)
+		expect(prisma.scheduleEntry.create).not.toHaveBeenCalled()
 	})
 })
 

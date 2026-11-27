@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 
+import { GroupAccessService } from '@/group-leader/group-access.service'
 import { PrismaModule } from '@/prisma/prisma.module'
 import { UserModule } from '@/user/user.module'
 
@@ -7,6 +8,10 @@ import { AttendanceScheduleService } from './attendance-schedule.service'
 import { AttendanceSummaryService } from './attendance-summary.service'
 import { AttendanceController } from './attendance.controller'
 import { AttendanceService } from './attendance.service'
+import { JournalAccessService } from './journal-access.service'
+import { JournalColumnsService } from './journal-columns.service'
+import { JournalFinalsService } from './journal-finals.service'
+import { JournalGridService } from './journal-grid.service'
 import { JournalService } from './journal.service'
 
 @Module({
@@ -16,8 +21,13 @@ import { JournalService } from './journal.service'
 		AttendanceService,
 		AttendanceScheduleService,
 		AttendanceSummaryService,
-		JournalService
+		JournalService,
+		JournalGridService,
+		JournalAccessService,
+		JournalColumnsService,
+		JournalFinalsService,
+		GroupAccessService
 	],
-	exports: [AttendanceSummaryService]
+	exports: [AttendanceSummaryService, JournalFinalsService]
 })
 export class AttendanceModule {}

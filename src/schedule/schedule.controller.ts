@@ -6,6 +6,7 @@ import {
 	HttpCode,
 	HttpStatus,
 	Param,
+	ParseUUIDPipe,
 	Patch,
 	Post,
 	Query,
@@ -24,6 +25,11 @@ import type { Response } from 'express'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
+import {
+	CreatePracticePeriodsDto,
+	PracticePeriodsQueryDto,
+	UpdatePracticePeriodDto
+} from './dto/practice-period.dto'
 import {
 	AcademicYearQueryDto,
 	DayScheduleQueryDto,
@@ -52,6 +58,7 @@ import {
 import { ScheduleAuditService } from './schedule-audit.service'
 import { ScheduleExportService } from './schedule-export.service'
 import { ScheduleGeneratorService } from './schedule-generator.service'
+import { SchedulePracticeService } from './schedule-practice.service'
 import { ScheduleSettingsService } from './schedule-settings.service'
 import { ScheduleSubstitutionService } from './schedule-substitution.service'
 import { ScheduleService } from './schedule.service'
@@ -78,6 +85,7 @@ export class ScheduleController {
 		private readonly settingsService: ScheduleSettingsService,
 		private readonly substitutionService: ScheduleSubstitutionService,
 		private readonly exportService: ScheduleExportService,
+		private readonly practiceService: SchedulePracticeService,
 		private readonly audit: ScheduleAuditService
 	) {}
 
@@ -530,6 +538,87 @@ export class ScheduleController {
 		const result = await this.substitutionService.remove(id)
 		await this.audit.record(userId, 'SUBSTITUTION_DELETE', result.id, {
 			subId: id
+		})
+		return result
+	}
+
+	// ── Practice periods (наказ МОН № 510, Положення про практичну підготовку) ──
+
+	@ApiOperation({
+		summary: 'Періоди практики групи за навчальний рік',
+		description:
+			'У ці дні (або обрані дні / пари) аудиторних занять у групи немає: ' +
+			'розклад і журнал їх не показують.'
+	})
+	@Get('practice-periods')
+	@HttpCode(HttpStatus.OK)
+	public listPracticePeriods(@Query() query: PracticePeriodsQueryDto) {
+		return this.practiceService.list(query.groupId, query.academicYear)
+	}
+
+	@ApiOperation({
+		summary: 'Практики з РНП групи й групи з тим самим РНП'
+	})
+	@Authorization(...DISPATCHER_ROLES)
+	@Get('practice-options')
+	@HttpCode(HttpStatus.OK)
+	public practiceOptions(@Query() query: PracticePeriodsQueryDto) {
+		return this.practiceService.options(query.groupId, query.academicYear)
+	}
+
+	@ApiOperation({
+		summary: 'Задати період практики одній або кільком групам одного РНП'
+	})
+	@Authorization(...DISPATCHER_ROLES)
+	@Post('practice-periods')
+	@HttpCode(HttpStatus.OK)
+	public async createPracticePeriods(
+		@Body() dto: CreatePracticePeriodsDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.practiceService.create(dto, userId)
+		for (const p of result) {
+			await this.audit.record(userId, 'PRACTICE_PERIOD_CREATE', p.id, {
+				groupId: p.groupId,
+				componentTermId: p.curriculumComponentTermId,
+				dateFrom: p.dateFrom,
+				dateTo: p.dateTo,
+				mode: p.mode
+			})
+		}
+		return result
+	}
+
+	@ApiOperation({ summary: 'Змінити період практики' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Patch('practice-periods/:id')
+	@HttpCode(HttpStatus.OK)
+	public async updatePracticePeriod(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Body() dto: UpdatePracticePeriodDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.practiceService.update(id, dto)
+		await this.audit.record(userId, 'PRACTICE_PERIOD_UPDATE', id, {
+			groupId: result.groupId,
+			dateFrom: result.dateFrom,
+			dateTo: result.dateTo,
+			mode: result.mode
+		})
+		return result
+	}
+
+	@ApiOperation({ summary: 'Видалити період практики' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Delete('practice-periods/:id')
+	@HttpCode(HttpStatus.OK)
+	public async removePracticePeriod(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.practiceService.remove(id)
+		await this.audit.record(userId, 'PRACTICE_PERIOD_DELETE', id, {
+			groupId: result.groupId
 		})
 		return result
 	}

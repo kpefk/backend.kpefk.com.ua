@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import type { Prisma, WeekParity } from '@prisma/client'
+import type { PracticeScheduleMode, Prisma, WeekParity } from '@prisma/client'
 
 import {
 	effectiveSubjectName,
@@ -7,6 +7,7 @@ import {
 } from '@/curriculum/working-curricula/working-overrides'
 import { PrismaService } from '@/prisma/prisma.service'
 import { weekParityFrom, withinStoredPeriod } from '@/schedule/schedule-period'
+import { findBlockingPractice } from '@/schedule/schedule-practice'
 import { entryActiveOnDate, SATURDAY } from '@/schedule/schedule-saturday'
 
 import {
@@ -41,6 +42,40 @@ export interface ResolvedLesson {
 	isSubstituteTeacher: boolean
 }
 
+/** Група на практиці в цю дату — замість занять у журналі показуємо позначку. */
+export interface PracticeNotice {
+	groupId: string
+	groupName: string
+	practiceName: string
+	mode: PracticeScheduleMode
+	dateFrom: Date
+	dateTo: Date
+	/** Для PARTIAL_DAY — пари практики; інакше null (увесь день). */
+	slotFrom: number | null
+	slotTo: number | null
+}
+
+const PRACTICE_SELECT = {
+	groupId: true,
+	dateFrom: true,
+	dateTo: true,
+	mode: true,
+	daysOfWeek: true,
+	slotFrom: true,
+	slotTo: true,
+	group: { select: { name: true } },
+	curriculumComponentTerm: {
+		select: {
+			component: { select: { name: true } },
+			workingTerms: WORKING_OVERRIDES_ARGS
+		}
+	}
+} satisfies Prisma.GroupPracticePeriodSelect
+
+type PracticeRow = Prisma.GroupPracticePeriodGetPayload<{
+	select: typeof PRACTICE_SELECT
+}>
+
 const ENTRY_INCLUDE = {
 	schedule: {
 		select: {
@@ -74,8 +109,39 @@ type SubRow = Prisma.ScheduleSubstitutionGetPayload<{
 export class AttendanceScheduleService {
 	public constructor(private readonly prisma: PrismaService) {}
 
-	/** Заняття викладача на дату: власні + ті, де він заміняючий. */
+	/**
+	 * Заняття викладача на дату: власні + ті, де він заміняючий. Заняття груп,
+	 * що в цей день (пару) на практиці, не проводяться — їх відкидаємо.
+	 */
 	public async resolveForTeacher(
+		teacherId: string,
+		date: Date
+	): Promise<ResolvedLesson[]> {
+		const raw = await this.resolveRawForTeacher(teacherId, date)
+		return (await this.splitByPractice(raw, date)).lessons
+	}
+
+	/** Групи викладача, чиї заняття цього дня скасовує практика. */
+	public async practiceNoticesForTeacher(
+		teacherId: string,
+		date: Date
+	): Promise<PracticeNotice[]> {
+		const raw = await this.resolveRawForTeacher(teacherId, date)
+		return (await this.splitByPractice(raw, date)).notices
+	}
+
+	/** Практика групи на дату — незалежно від того, чи були в неї пари. */
+	public async practiceNoticesForGroup(
+		groupId: string,
+		date: Date
+	): Promise<PracticeNotice[]> {
+		const rows = await this.loadPractices([groupId], date)
+		return rows
+			.filter(p => findBlockingPractice([p], date, null))
+			.map(p => this.toNotice(p))
+	}
+
+	private async resolveRawForTeacher(
 		teacherId: string,
 		date: Date
 	): Promise<ResolvedLesson[]> {
@@ -142,8 +208,16 @@ export class AttendanceScheduleService {
 		return this.sortBySlot(lessons)
 	}
 
-	/** Усі заняття групи на дату (для куратора/керівництва). */
+	/** Усі заняття групи на дату (для куратора/керівництва), крім скасованих практикою. */
 	public async resolveForGroup(
+		groupId: string,
+		date: Date
+	): Promise<ResolvedLesson[]> {
+		const raw = await this.resolveRawForGroup(groupId, date)
+		return (await this.splitByPractice(raw, date)).lessons
+	}
+
+	private async resolveRawForGroup(
 		groupId: string,
 		date: Date
 	): Promise<ResolvedLesson[]> {
@@ -180,6 +254,70 @@ export class AttendanceScheduleService {
 	}
 
 	// ── Helpers ─────────────────────────────────────────────────────────────────
+
+	/**
+	 * Відокремлює заняття, що припадають на практику групи (Положення про
+	 * практичну підготовку ФПО, пп. 2.3, 4.5): у такі дні / пари аудиторні
+	 * заняття не проводяться, тож і сторінки журналу для них немає.
+	 */
+	private async splitByPractice(
+		lessons: ResolvedLesson[],
+		date: Date
+	): Promise<{ lessons: ResolvedLesson[]; notices: PracticeNotice[] }> {
+		if (lessons.length === 0) return { lessons, notices: [] }
+		const practices = await this.loadPractices(
+			[...new Set(lessons.map(l => l.groupId))],
+			date
+		)
+		if (practices.length === 0) return { lessons, notices: [] }
+
+		const kept: ResolvedLesson[] = []
+		const notices = new Map<PracticeRow, PracticeNotice>()
+		for (const lesson of lessons) {
+			const practice = findBlockingPractice(
+				practices.filter(p => p.groupId === lesson.groupId),
+				date,
+				lesson.slotNumber
+			)
+			if (!practice) {
+				kept.push(lesson)
+				continue
+			}
+			if (!notices.has(practice))
+				notices.set(practice, this.toNotice(practice))
+		}
+		return { lessons: kept, notices: [...notices.values()] }
+	}
+
+	private loadPractices(
+		groupIds: string[],
+		date: Date
+	): Promise<PracticeRow[]> {
+		return this.prisma.groupPracticePeriod.findMany({
+			where: {
+				groupId: { in: groupIds },
+				dateFrom: { lte: date },
+				dateTo: { gte: date }
+			},
+			select: PRACTICE_SELECT
+		})
+	}
+
+	private toNotice(p: PracticeRow): PracticeNotice {
+		return {
+			groupId: p.groupId,
+			groupName: p.group.name,
+			practiceName: effectiveSubjectName(
+				p.curriculumComponentTerm.component.name,
+				p.curriculumComponentTerm.workingTerms
+			),
+			mode: p.mode,
+			dateFrom: p.dateFrom,
+			dateTo: p.dateTo,
+			slotFrom: p.mode === 'PARTIAL_DAY' ? p.slotFrom : null,
+			slotTo: p.mode === 'PARTIAL_DAY' ? p.slotTo : null
+		}
+	}
 
 	private dateContext(date: Date): {
 		weekday: number

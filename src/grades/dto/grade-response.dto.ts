@@ -42,6 +42,8 @@ export class GradeSheetDto {
 	ects!: number
 	totalHours!: number
 	semesterNumber!: number
+	/** Семестровий контроль ведеться в журналі групи — тут лише перегляд. */
+	inJournal!: boolean
 	students!: GradeSheetStudentDto[]
 }
 

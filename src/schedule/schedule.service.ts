@@ -48,6 +48,7 @@ import type {
 } from './dto/schedule.dto'
 import { ClearScheduleMode, CopyWeekSource } from './dto/schedule.dto'
 import { resolveSchedulePeriod, toDateOnly } from './schedule-period'
+import { fullTimePracticeWeeks, type PracticeWindow } from './schedule-practice'
 import { planRoomReassignments } from './schedule-room-assign'
 import {
 	countSaturdays,
@@ -106,6 +107,15 @@ const SCHEDULABLE_TYPES = [
 	{ lessonType: 'SEMINAR', field: 'seminarHours' },
 	{ lessonType: 'CONSULTATION', field: 'consultationHours' }
 ] as const
+
+/**
+ * Компоненти РНП, що ставляться в сітку парами. Практика — ні: це період за
+ * наказом (GroupPracticePeriod), протягом якого аудиторних занять немає
+ * (Положення про практичну підготовку ФПО, наказ МОН № 510, пп. 2.3, 4.5).
+ */
+const LESSON_COMPONENT_WHERE = {
+	componentType: { not: 'PRACTICE' }
+} satisfies Prisma.CurriculumComponentWhereInput
 
 @Injectable()
 export class ScheduleService {
@@ -184,7 +194,10 @@ export class ScheduleService {
 		const rows = await this.prisma.workingCurriculumComponentTerm.findMany({
 			where: {
 				workingCurriculumId,
-				componentTerm: { semesterNumber }
+				componentTerm: {
+					semesterNumber,
+					component: LESSON_COMPONENT_WHERE
+				}
 			},
 			include: {
 				componentTerm: {
@@ -231,6 +244,75 @@ export class ScheduleService {
 			where: { versionId, semesterNumber, weekType: 'INSTRUCTION' }
 		})
 		return count > 0 ? count : DEFAULT_TEACHING_WEEKS
+	}
+
+	/**
+	 * Тижні теоретичного навчання для норми пар групи в семестрі.
+	 *
+	 * Якщо графік навчального процесу заповнено, а період розкладу не задано —
+	 * беремо тижні INSTRUCTION з графіка: практика там уже окремими тижнями.
+	 * Інакше — тижні періоду дії розкладу (збереженого або типового) мінус тижні
+	 * суцільної практики групи в цьому періоді (Типове положення, п. 9.2).
+	 * Не менше одного тижня, щоб норма не ділилась на нуль.
+	 */
+	public async resolveLessonWeeks(
+		groupId: string,
+		academicYear: string,
+		semesterNumber: number,
+		versionId: string
+	): Promise<number> {
+		const [calendarWeeks, stored, practices] = await Promise.all([
+			this.prisma.academicCalendarEntry.count({
+				where: { versionId, semesterNumber, weekType: 'INSTRUCTION' }
+			}),
+			this.prisma.schedule.findUnique({
+				where: {
+					groupId_academicYear_semesterNumber: {
+						groupId,
+						academicYear,
+						semesterNumber
+					}
+				},
+				select: { validFrom: true, validTo: true }
+			}),
+			this.loadPracticeWindows(groupId, academicYear)
+		])
+		const storedPeriod = stored ?? { validFrom: null, validTo: null }
+		const hasStored =
+			storedPeriod.validFrom !== null || storedPeriod.validTo !== null
+		if (calendarWeeks > 0 && !hasStored) return calendarWeeks
+
+		const period = resolveSchedulePeriod(
+			storedPeriod,
+			academicYear,
+			semesterNumber,
+			calendarWeeks > 0 ? calendarWeeks : DEFAULT_TEACHING_WEEKS
+		)
+		const practiceWeeks = fullTimePracticeWeeks(
+			practices,
+			period.validFrom,
+			period.validTo
+		)
+		return Math.max(1, period.weeks - practiceWeeks)
+	}
+
+	/** Періоди практики групи за навчальний рік — для розрахунків розкладу/журналу. */
+	public loadPracticeWindows(
+		groupId: string,
+		academicYear: string
+	): Promise<PracticeWindow[]> {
+		return this.prisma.groupPracticePeriod.findMany({
+			where: { groupId, academicYear },
+			select: {
+				dateFrom: true,
+				dateTo: true,
+				mode: true,
+				daysOfWeek: true,
+				slotFrom: true,
+				slotTo: true
+			},
+			orderBy: { dateFrom: 'asc' }
+		})
 	}
 
 	/**
@@ -300,7 +382,7 @@ export class ScheduleService {
 	}
 
 	/** Період дії розкладу як дати (UTC-північ) — межі для суботніх пар. */
-	private async periodBoundsOf(
+	public async periodBoundsOf(
 		scheduleId: string
 	): Promise<{ validFrom: Date; validTo: Date }> {
 		const schedule = await this.prisma.schedule.findUniqueOrThrow({
@@ -777,7 +859,10 @@ export class ScheduleService {
 			await this.prisma.workingCurriculumComponentTerm.findMany({
 				where: {
 					workingCurriculumId,
-					componentTerm: { semesterNumber }
+					componentTerm: {
+						semesterNumber,
+						component: LESSON_COMPONENT_WHERE
+					}
 				},
 				include: {
 					componentTerm: {
@@ -1079,7 +1164,12 @@ export class ScheduleService {
 		])
 
 		const teachingWeeks = wc
-			? await this.resolveTeachingWeeks(wc.versionId, semesterNumber)
+			? await this.resolveLessonWeeks(
+					groupId,
+					academicYear,
+					semesterNumber,
+					wc.versionId
+				)
 			: DEFAULT_TEACHING_WEEKS
 
 		const placed = countCyclePairs(
@@ -1407,15 +1497,25 @@ export class ScheduleService {
 		workingCurriculumId: string,
 		componentTermId: string,
 		semesterNumber: number
-	): Promise<{ subgroupCount: number } | null> {
-		return this.prisma.workingCurriculumComponentTerm.findFirst({
+	): Promise<{ subgroupCount: number; isPractice: boolean } | null> {
+		const row = await this.prisma.workingCurriculumComponentTerm.findFirst({
 			where: {
 				workingCurriculumId,
 				componentTermId,
 				componentTerm: { semesterNumber }
 			},
-			select: { subgroupCount: true }
+			select: {
+				subgroupCount: true,
+				componentTerm: {
+					select: { component: { select: { componentType: true } } }
+				}
+			}
 		})
+		if (!row) return null
+		return {
+			subgroupCount: row.subgroupCount,
+			isPractice: row.componentTerm.component.componentType === 'PRACTICE'
+		}
 	}
 
 	/**
@@ -1474,6 +1574,11 @@ export class ScheduleService {
 		if (!workingTerm) {
 			throw new BadRequestException(
 				'Дисципліни немає в робочому навчальному плані цієї групи на обраний семестр.'
+			)
+		}
+		if (workingTerm.isPractice) {
+			throw new BadRequestException(
+				'Практика не ставиться парами: задайте для групи період практики.'
 			)
 		}
 

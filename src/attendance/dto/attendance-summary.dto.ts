@@ -36,6 +36,8 @@ export class AttendanceSummaryStudentDto {
 	attended!: number
 	late!: number
 	absent!: number
+	/** Відсутній з поважної причини (н/п). */
+	excused!: number
 	attendancePercent!: number
 	averageGrade!: number | null
 }
@@ -54,6 +56,8 @@ export class StudentDisciplineSummaryDto {
 	attended!: number
 	late!: number
 	absent!: number
+	/** Відсутній з поважної причини (н/п). */
+	excused!: number
 	attendancePercent!: number
 	averageGrade!: number | null
 }

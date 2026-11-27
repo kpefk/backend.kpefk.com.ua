@@ -1,5 +1,6 @@
 import {
 	BadRequestException,
+	ConflictException,
 	ForbiddenException,
 	Injectable,
 	Logger,
@@ -75,6 +76,17 @@ export class GradesService {
 		actor: GradesActor
 	): Promise<SemesterGradeDto> {
 		await this.assertCanGrade(dto.curriculumComponentTermId, actor)
+		const student = await this.prisma.student.findUnique({
+			where: { id: dto.studentId },
+			select: { groupId: true }
+		})
+		if (student?.groupId) {
+			await this.assertNotInJournal(
+				student.groupId,
+				dto.curriculumComponentTermId,
+				dto.academicYear
+			)
+		}
 
 		const term =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
@@ -188,6 +200,11 @@ export class GradesService {
 		actor: GradesActor
 	): Promise<SemesterGradeDto[]> {
 		await this.assertCanGrade(dto.curriculumComponentTermId, actor)
+		await this.assertNotInJournal(
+			dto.groupId,
+			dto.curriculumComponentTermId,
+			dto.academicYear
+		)
 
 		const term =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
@@ -398,6 +415,14 @@ export class GradesService {
 			ects: effectiveEcts(term.ects, term.workingTerms),
 			totalHours: term.hours,
 			semesterNumber: term.semesterNumber,
+			inJournal:
+				(await this.prisma.gradeSheet.count({
+					where: {
+						groupId: query.groupId,
+						curriculumComponentTermId: componentTermId,
+						academicYear: query.academicYear
+					}
+				})) > 0,
 			students: sheetStudents
 		}
 	}
@@ -752,6 +777,31 @@ export class GradesService {
 				where: { id: grade.previousAttemptId },
 				data: { status: SemesterGradeStatus.ACTIVE }
 			})
+		}
+	}
+
+	/**
+	 * Якщо семестровий контроль дисципліни групи ведеться в журналі (є
+	 * відомість), оцінки виставляються й змінюються лише там — інакше закриття
+	 * відомості перезаписало б їх, а аудит змін загубився б.
+	 */
+	private async assertNotInJournal(
+		groupId: string,
+		componentTermId: string,
+		academicYear: string
+	): Promise<void> {
+		const sheet = await this.prisma.gradeSheet.findFirst({
+			where: {
+				groupId,
+				curriculumComponentTermId: componentTermId,
+				academicYear
+			},
+			select: { id: true }
+		})
+		if (sheet) {
+			throw new ConflictException(
+				'Семестровий контроль цієї дисципліни ведеться в журналі групи — виставляйте оцінки на сторінці «Журнал групи».'
+			)
 		}
 	}
 

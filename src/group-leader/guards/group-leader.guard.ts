@@ -7,25 +7,18 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
-import { PrismaService } from '@/prisma/prisma.service'
-
-const ADMIN_ROLES: UserRole[] = [
-	UserRole.HEAD_OF_DEPARTMENT,
-	UserRole.DEPUTY_DIRECTOR,
-	UserRole.DIRECTOR,
-	UserRole.ADMINISTRATOR
-]
+import { GroupAccessService } from '../group-access.service'
 
 /**
- * Verifies that the authenticated user is either:
- *  - The curator of the group identified by :groupId route param, OR
- *  - A user with an admin-level role.
+ * Пропускає до групи з :groupId лише тих, кому вона доступна на «Моїй групі»:
+ * куратора, завідувача відділення (групи закріплених спеціальностей),
+ * заступника директора / директора / адміністратора.
  *
  * Must be applied AFTER AuthGuard (requires request.user).
  */
 @Injectable()
 export class GroupLeaderGuard implements CanActivate {
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(private readonly access: GroupAccessService) {}
 
 	public async canActivate(context: ExecutionContext): Promise<boolean> {
 		const req = context
@@ -33,30 +26,23 @@ export class GroupLeaderGuard implements CanActivate {
 			.getRequest<Request & { user: { id: string; role: UserRole } }>()
 		const user = req.user
 
-		if (ADMIN_ROLES.includes(user.role)) return true
-
 		const groupId = Array.isArray(req.params['groupId'])
 			? req.params['groupId'][0]
 			: req.params['groupId']
 		if (!groupId)
 			throw new ForbiddenException('groupId відсутній у маршруті.')
 
-		const teacher = await this.prisma.teacher.findUnique({
-			where: { userId: user.id },
-			select: { id: true }
-		})
-
-		if (!teacher) {
-			throw new ForbiddenException('Ви не є педагогічним працівником.')
-		}
-
-		const group = await this.prisma.group.findFirst({
-			where: { id: groupId, curatorId: teacher.id },
-			select: { id: true }
-		})
-
-		if (!group) {
-			throw new ForbiddenException('Ви не є керівником цієї групи.')
+		const allowed = await this.access.canAccessGroup(
+			user.id,
+			user.role,
+			groupId
+		)
+		if (!allowed) {
+			throw new ForbiddenException(
+				user.role === UserRole.HEAD_OF_DEPARTMENT
+					? 'Ця група не належить до закріплених за вами спеціальностей.'
+					: 'Ви не є керівником цієї групи.'
+			)
 		}
 
 		return true

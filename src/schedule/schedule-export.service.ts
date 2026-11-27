@@ -6,6 +6,7 @@ import { PrismaService } from '@/prisma/prisma.service'
 
 import type { SchedulePeriodDto } from './dto/schedule.dto'
 import { mondayOf, toDateOnly } from './schedule-period'
+import { findBlockingPractice, type PracticeWindow } from './schedule-practice'
 import { bellForSlot, LESSON_TYPE_LABELS } from './schedule.constants'
 import { ENTRY_INCLUDE, teacherShort } from './schedule.helpers'
 import { ScheduleService } from './schedule.service'
@@ -49,6 +50,11 @@ export class ScheduleExportService {
 			mondayOf(new Date(`${period.validFrom}T00:00:00Z`))
 				.toISOString()
 				.slice(0, 10)
+		)
+
+		const practices = await this.scheduleService.loadPracticeWindows(
+			groupId,
+			academicYear
 		)
 
 		const lines: string[] = [
@@ -112,6 +118,15 @@ export class ScheduleExportService {
 				`RRULE:FREQ=WEEKLY;INTERVAL=${interval};UNTIL=${entryUntil}`,
 				`SUMMARY:${this.escape(summaryParts.join(' '))}`
 			)
+			const exdates = this.practiceExdates(
+				practices,
+				start,
+				lastDay,
+				interval,
+				e.slotNumber,
+				bell.start
+			)
+			if (exdates.length > 0) lines.push(`EXDATE:${exdates.join(',')}`)
 			if (descParts.length > 0) {
 				lines.push(`DESCRIPTION:${this.escape(descParts.join('\\n'))}`)
 			}
@@ -151,6 +166,31 @@ export class ScheduleExportService {
 		)
 		while (start < validFrom) start = this.addDays(start, interval * 7)
 		return { start, interval }
+	}
+
+	/**
+	 * Дати повторень, що припадають на практику групи: у ці дні заняття не
+	 * проводяться, тож календар їх виключає (EXDATE).
+	 */
+	private practiceExdates(
+		practices: readonly PracticeWindow[],
+		start: Date,
+		lastDay: Date,
+		interval: number,
+		slotNumber: number,
+		bellStart: string
+	): string[] {
+		if (practices.length === 0) return []
+		const result: string[] = []
+		for (let d = start; d <= lastDay; d = this.addDays(d, interval * 7)) {
+			const utc = new Date(
+				Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+			)
+			if (findBlockingPractice(practices, utc, slotNumber)) {
+				result.push(this.icsDateTime(this.withTime(d, bellStart)))
+			}
+		}
+		return result
 	}
 
 	/** `YYYY-MM-DD` → локальна північ (ICS пишемо в локальному часі без TZ). */

@@ -7,7 +7,8 @@ import {
 	HttpStatus,
 	Param,
 	Patch,
-	Post
+	Post,
+	Put
 } from '@nestjs/common'
 import {
 	ApiBearerAuth,
@@ -24,6 +25,7 @@ import { AdminService } from './admin.service'
 import { AdminDashboardStatsDto } from './dto/admin-dashboard-stats.dto'
 import { CreateUserDto } from './dto/create-user.dto'
 import { LinkTeacherDto } from './dto/link-teacher.dto'
+import { SetSupervisedSpecialtiesDto } from './dto/set-supervised-specialties.dto'
 import { UpdateUserByAdminDto } from './dto/update-user-by-admin.dto'
 
 /**
@@ -134,6 +136,33 @@ export class AdminController {
 		@Body() dto: LinkTeacherDto
 	): Promise<UserEntity> {
 		return new UserEntity(await this.adminService.linkTeacher(id, dto))
+	}
+
+	/**
+	 * Закріплює спеціальності за завідувачем відділення (повна заміна набору).
+	 * @param id - ID користувача з роллю HEAD_OF_DEPARTMENT.
+	 * @param dto - Список UUID спеціальностей.
+	 * @returns Оновлений користувач.
+	 */
+	@ApiOperation({
+		summary: 'Закріпити спеціальності за завідувачем відділення'
+	})
+	@ApiResponse({ status: 200, description: 'Оновлений користувач' })
+	@ApiResponse({
+		status: 400,
+		description:
+			'Роль не завідувач відділення або спеціальність не знайдено'
+	})
+	@ApiResponse({ status: 404, description: 'Користувач не знайдений' })
+	@Put('users/:id/specialties')
+	@HttpCode(HttpStatus.OK)
+	public async setSupervisedSpecialties(
+		@Param('id') id: string,
+		@Body() dto: SetSupervisedSpecialtiesDto
+	): Promise<UserEntity> {
+		return new UserEntity(
+			await this.adminService.setSupervisedSpecialties(id, dto)
+		)
 	}
 
 	/**

@@ -1,8 +1,13 @@
-import { AttendanceStatus, LessonType } from '@prisma/client'
+import {
+	AttendanceStatus,
+	LessonType,
+	PracticeScheduleMode
+} from '@prisma/client'
 import { Type } from 'class-transformer'
 import {
 	ArrayMaxSize,
 	IsArray,
+	IsBoolean,
 	IsEnum,
 	IsInt,
 	IsOptional,
@@ -83,6 +88,14 @@ export class AttendanceRecordInputDto {
 	@IsString()
 	@MaxLength(1000)
 	comment?: string | null
+
+	/**
+	 * Пропуск відпрацьовано. Не передано — значення не змінюється; має сенс
+	 * лише для відсутності (ABSENT/EXCUSED), для присутності скидається.
+	 */
+	@IsOptional()
+	@IsBoolean()
+	madeUp?: boolean
 }
 
 export class SaveRecordsDto {
@@ -114,6 +127,20 @@ export class LessonSlotDto {
 	topic!: string | null
 }
 
+/** Група на практиці в обрану дату (замість занять у журналі). */
+export class PracticeNoticeDto {
+	groupId!: string
+	groupName!: string
+	practiceName!: string
+	mode!: PracticeScheduleMode
+	/** `YYYY-MM-DD`, включно. */
+	dateFrom!: string
+	dateTo!: string
+	/** Для практики на частину дня — пари практики; інакше null (увесь день). */
+	slotFrom!: number | null
+	slotTo!: number | null
+}
+
 export class AttendanceRowDto {
 	studentId!: string
 	fullName!: string
@@ -122,6 +149,8 @@ export class AttendanceRowDto {
 	status!: AttendanceStatus
 	grade!: number | null
 	comment!: string | null
+	/** Пропуск відпрацьовано. */
+	madeUp!: boolean
 }
 
 export class LessonSessionDto {
@@ -144,5 +173,7 @@ export class LessonSessionDto {
 	canEdit!: boolean
 	/** Є попереднє заняття групи сьогодні з відмітками для цих студентів. */
 	canCarryOver!: boolean
+	/** Максимальна поточна оцінка за шкалою дисципліни (5 або 12). */
+	gradeMax!: number
 	rows!: AttendanceRowDto[]
 }

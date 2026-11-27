@@ -70,6 +70,18 @@ export class UserEntity {
 		positionName: string | null
 	} | null
 
+	@ApiProperty({
+		description:
+			'Спеціальності, закріплені за завідувачем відділення (лише в адмін-відповідях)',
+		required: false
+	})
+	@Expose()
+	supervisedSpecialties?: {
+		id: string
+		code: string
+		name: string
+	}[]
+
 	@ApiProperty({ description: 'Дата створення акаунту' })
 	@Expose()
 	createdAt!: Date

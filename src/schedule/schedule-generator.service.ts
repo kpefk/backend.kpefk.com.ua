@@ -15,6 +15,11 @@ import type {
 	GenerateScheduleDto,
 	GenerateScheduleResultDto
 } from './dto/schedule.dto'
+import {
+	countPracticeHits,
+	type PracticeWindow,
+	weeklyBlockedCells
+} from './schedule-practice'
 import { SATURDAY } from './schedule-saturday'
 import { ScheduleSettingsService } from './schedule-settings.service'
 import { toSnapshotEntries } from './schedule-snapshot'
@@ -132,9 +137,17 @@ export class ScheduleGeneratorService {
 				include: SUBJECT_TEACHER_INCLUDE
 			})
 
-		const teachingWeeks = await this.scheduleService.resolveTeachingWeeks(
-			wc.versionId,
-			semesterNumber
+		// Тижні навчання без суцільної практики групи — норма пар рахується
+		// лише на тижні, коли аудиторні заняття справді йдуть.
+		const teachingWeeks = await this.scheduleService.resolveLessonWeeks(
+			groupId,
+			academicYear,
+			semesterNumber,
+			wc.versionId
+		)
+		const practices = await this.scheduleService.loadPracticeWindows(
+			groupId,
+			academicYear
 		)
 
 		const classrooms = await this.prisma.classroom.findMany({
@@ -270,6 +283,26 @@ export class ScheduleGeneratorService {
 			}
 		}
 
+		// Паралельна практика (обрані дні / частина дня), що триває весь період
+		// розкладу, забирає клітинки сітки: пара там не відбулася б жодного разу.
+		const period = await this.scheduleService.periodBoundsOf(schedule.id)
+		for (const cell of weeklyBlockedCells(
+			practices,
+			period.validFrom,
+			period.validTo,
+			maxPairs
+		)) {
+			this.addToSet(
+				groupBusy,
+				this.weekKeys(
+					cell.dayOfWeek,
+					cell.slotNumber,
+					'EVERY',
+					ownShift
+				)
+			)
+		}
+
 		// ── Будуємо юніти ──────────────────────────────────────────────────────
 		const lockedBudget = countCyclePairs(lockedEntries)
 		const units = this.buildUnits(
@@ -345,6 +378,13 @@ export class ScheduleGeneratorService {
 				})
 			})
 		}
+
+		const practiceWarning = this.practiceOverlapWarning(
+			planned,
+			practices,
+			period
+		)
+		if (practiceWarning) warnings.push(practiceWarning)
 
 		if (planned.length > 0) {
 			await this.prisma.scheduleEntry.createMany({
@@ -748,6 +788,37 @@ export class ScheduleGeneratorService {
 			chosen.push(free)
 		}
 		return chosen.map(classroomId => ({ classroomId }))
+	}
+
+	/**
+	 * Практика, що перекриває лише частину періоду, клітинок не блокує — у ці
+	 * дні заняття просто не проводяться. Диспетчеру показуємо, скільки пар
+	 * так випаде, щоб він за потреби переніс їх вручну.
+	 */
+	private practiceOverlapWarning(
+		planned: readonly PlannedEntry[],
+		practices: readonly PracticeWindow[],
+		period: { validFrom: Date; validTo: Date }
+	): string | null {
+		if (practices.length === 0) return null
+		const cells = new Map<string, PlannedEntry>()
+		for (const p of planned) {
+			cells.set(`${p.dayOfWeek}:${p.slotNumber}:${p.weekParity}`, p)
+		}
+		let missed = 0
+		for (const cell of cells.values()) {
+			missed += countPracticeHits(
+				practices,
+				cell,
+				period.validFrom,
+				period.validTo
+			)
+		}
+		if (missed === 0) return null
+		return (
+			`На дні практики припадає ${missed} пар розкладу — у ці дні вони не проводяться. ` +
+			'Норму вже зменшено на тижні суцільної практики; за потреби перенесіть пари вручну.'
+		)
 	}
 
 	// ── Occupancy helpers ────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ import { UserModule } from '@/user/user.module'
 import { ScheduleAuditService } from './schedule-audit.service'
 import { ScheduleExportService } from './schedule-export.service'
 import { ScheduleGeneratorService } from './schedule-generator.service'
+import { SchedulePracticeService } from './schedule-practice.service'
 import { ScheduleSettingsService } from './schedule-settings.service'
 import { ScheduleSubstitutionService } from './schedule-substitution.service'
 import { ScheduleController } from './schedule.controller'
@@ -20,6 +21,7 @@ import { ScheduleService } from './schedule.service'
 		ScheduleSettingsService,
 		ScheduleSubstitutionService,
 		ScheduleExportService,
+		SchedulePracticeService,
 		ScheduleAuditService
 	],
 	exports: [ScheduleService]

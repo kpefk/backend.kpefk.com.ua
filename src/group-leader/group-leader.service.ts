@@ -1,10 +1,18 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common'
+import {
+	ForbiddenException,
+	Injectable,
+	Logger,
+	NotFoundException
+} from '@nestjs/common'
+import { UserRole } from '@prisma/client'
 import type { Request } from 'express'
 import * as XLSX from 'xlsx'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { UpdateParentInfoDto } from './dto/update-parent-info.dto'
+import { GroupAccessService } from './group-access.service'
+import { GroupAttendanceService } from './group-attendance.service'
 
 const STUDENT_SELECT = {
 	id: true,
@@ -23,36 +31,44 @@ const STUDENT_SELECT = {
 export class GroupLeaderService {
 	private readonly logger = new Logger(GroupLeaderService.name)
 
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly access: GroupAccessService,
+		private readonly attendance: GroupAttendanceService
+	) {}
 
 	// ── My groups ──────────────────────────────────────────────────────────────
 
-	/** Groups where the current user is curator (via Teacher profile). */
-	public async getMyGroups(userId: string) {
-		const teacher = await this.prisma.teacher.findUnique({
-			where: { userId },
-			select: { id: true }
-		})
+	/**
+	 * Групи «Моєї групи»: власна група куратора + для завідувача відділення —
+	 * групи закріплених за ним спеціальностей. З підсумком відвідуваності
+	 * з початку навчального року.
+	 */
+	public async getMyGroups(userId: string, role: UserRole, month?: string) {
+		const access = await this.access.accessibleGroups(userId, role)
+		const ids = [...access.keys()]
+		if (ids.length === 0) return []
 
-		if (!teacher) return []
-
-		const groups = await this.prisma.group.findMany({
-			where: { curatorId: teacher.id },
-			select: {
-				id: true,
-				name: true,
-				_count: { select: { students: true } },
-				students: {
-					take: 1,
-					select: {
-						fullSpecialityName: true,
-						courseName: true,
-						educationFormName: true
+		const [groups, attendance] = await Promise.all([
+			this.prisma.group.findMany({
+				where: { id: { in: ids } },
+				select: {
+					id: true,
+					name: true,
+					_count: { select: { students: true } },
+					students: {
+						take: 1,
+						select: {
+							fullSpecialityName: true,
+							courseName: true,
+							educationFormName: true
+						}
 					}
-				}
-			},
-			orderBy: { name: 'asc' }
-		})
+				},
+				orderBy: { name: 'asc' }
+			}),
+			this.attendance.groupSummaries(ids, month)
+		])
 
 		return groups.map(g => ({
 			id: g.id,
@@ -60,7 +76,9 @@ export class GroupLeaderService {
 			studentCount: g._count.students,
 			speciality: g.students[0]?.fullSpecialityName ?? null,
 			courseName: g.students[0]?.courseName ?? null,
-			educationForm: g.students[0]?.educationFormName ?? null
+			educationForm: g.students[0]?.educationFormName ?? null,
+			access: access.get(g.id) ?? 'CURATOR',
+			attendance: attendance.get(g.id) ?? null
 		}))
 	}
 
@@ -201,13 +219,20 @@ export class GroupLeaderService {
 	public async getParentInfoAdmin(
 		studentId: string,
 		userId: string,
+		role: UserRole,
 		req: Request
 	) {
 		const student = await this.prisma.student.findUnique({
 			where: { id: studentId },
-			select: { id: true, parentInfo: true }
+			select: {
+				id: true,
+				groupId: true,
+				universityStudyProgramId: true,
+				parentInfo: true
+			}
 		})
 		if (!student) throw new NotFoundException('Студента не знайдено.')
+		await this.assertStudentAccess(userId, role, student)
 
 		await this.auditRead(
 			userId,
@@ -225,13 +250,15 @@ export class GroupLeaderService {
 		studentId: string,
 		dto: UpdateParentInfoDto,
 		userId: string,
+		role: UserRole,
 		req: Request
 	) {
 		const student = await this.prisma.student.findUnique({
 			where: { id: studentId },
-			select: { id: true }
+			select: { id: true, groupId: true, universityStudyProgramId: true }
 		})
 		if (!student) throw new NotFoundException('Студента не знайдено.')
+		await this.assertStudentAccess(userId, role, student)
 
 		const info = await this.prisma.parentInfo.upsert({
 			where: { studentId },
@@ -325,6 +352,23 @@ export class GroupLeaderService {
 		return Buffer.from(
 			XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as ArrayBuffer
 		)
+	}
+
+	// ── Access helper ──────────────────────────────────────────────────────────
+
+	private async assertStudentAccess(
+		userId: string,
+		role: UserRole,
+		student: {
+			groupId: string | null
+			universityStudyProgramId: number | null
+		}
+	): Promise<void> {
+		if (!(await this.access.canAccessStudent(userId, role, student))) {
+			throw new ForbiddenException(
+				'Студент не належить до закріплених за вами спеціальностей.'
+			)
+		}
 	}
 
 	// ── Audit helper ───────────────────────────────────────────────────────────

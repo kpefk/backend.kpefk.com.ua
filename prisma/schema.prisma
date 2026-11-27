@@ -38,7 +38,14 @@ model User {
   parentInfoUpdates               ParentInfo[]
   auditLogs                       AuditLog[]
   recordedLessonSessions          LessonSession[]                @relation("LessonSessionRecordedBy")
+  createdJournalColumns           JournalColumn[]                @relation("JournalColumnCreatedBy")
+  updatedJournalColumnGrades      JournalColumnGrade[]           @relation("JournalColumnGradeUpdatedBy")
   recordedSemesterGrades          SemesterGrade[]                @relation("SemesterGradeRecordedBy")
+  createdGradeSheets              GradeSheet[]                   @relation("GradeSheetCreatedBy")
+  closedGradeSheets               GradeSheet[]                   @relation("GradeSheetClosedBy")
+  reopenedGradeSheets             GradeSheet[]                   @relation("GradeSheetReopenedBy")
+  updatedGradeSheetEntries        GradeSheetEntry[]              @relation("GradeSheetEntryUpdatedBy")
+  updatedAnnualGrades             AnnualGrade[]                  @relation("AnnualGradeUpdatedBy")
   assignedDiplomaSupervisions     DiplomaSupervisionAssignment[]
   createdDiplomaSupervisionQuotas DiplomaSupervisionQuota[]
   createdDiplomaReviewLoads       DiplomaReviewLoad[]
@@ -47,6 +54,9 @@ model User {
   recordedAttestations            TeacherAttestation[]           @relation("AttestationRecordedBy")
   decidedCreditRecognitions       CreditRecognition[]            @relation("CreditRecognitionDecidedBy")
   decidedAcademicMobilities       AcademicMobility[]             @relation("AcademicMobilityDecidedBy")
+  /// Спеціальності, закріплені за завідувачем відділення (роль HEAD_OF_DEPARTMENT):
+  /// визначають групи, доступні йому на сторінці «Моя група».
+  supervisedSpecialties           DepartmentHeadSpecialty[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -202,8 +212,11 @@ model Student {
   electiveRegistrations ElectiveRegistration[]
 
   // Attendance domain (back-relations)
-  subgroups         StudentSubgroup[]
-  attendanceRecords AttendanceRecord[]
+  subgroups           StudentSubgroup[]
+  attendanceRecords   AttendanceRecord[]
+  journalColumnGrades JournalColumnGrade[]
+  gradeSheetEntries   GradeSheetEntry[]
+  annualGrades        AnnualGrade[]
 
   // Grades domain (back-relations)
   semesterGrades SemesterGrade[]
@@ -253,8 +266,11 @@ model Group {
   workingCurriculumAssignments GroupWorkingCurriculumAssignment[]
   subjectAssignments           TeacherLoadSubjectAssignment[]
   schedules                    Schedule[]
+  practicePeriods              GroupPracticePeriod[]
   studentSubgroups             StudentSubgroup[]
   lessonSessions               LessonSession[]
+  journalColumns               JournalColumn[]
+  gradeSheets                  GradeSheet[]
   surveyTargets                SurveyTargetGroup[]
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -660,12 +676,30 @@ model Specialty {
   /// Довідкове поле для друкованих витягів і звірки при перегляді ОПП.
   standardReference String? @map("standard_reference")
 
-  programs EducationalProgram[]
+  programs        EducationalProgram[]
+  departmentHeads DepartmentHeadSpecialty[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("specialties")
+}
+
+/// Закріплення спеціальності за завідувачем відділення.
+/// Група належить спеціальності, якщо освітня програма її студентів
+/// (Student.universityStudyProgramId → EducationalProgram.edeboId) входить до неї.
+model DepartmentHeadSpecialty {
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  specialtyId String    @map("specialty_id")
+  specialty   Specialty @relation(fields: [specialtyId], references: [id], onDelete: Cascade)
+
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  @@id([userId, specialtyId])
+  @@index([specialtyId])
+  @@map("department_head_specialties")
 }
 
 // ─── Core: Educational Program (OPP) ─────────────────────────────────────────
@@ -863,6 +897,7 @@ model CurriculumComponent {
   alternatives      CurriculumComponent[] @relation("ComponentAlternatives")
 
   terms              CurriculumComponentTerm[]
+  annualGrades       AnnualGrade[]
   planItems          StudentIndividualPlanItem[]
   groupSelections    GroupElectiveSelection[]
   offerings          ElectiveOffering[]
@@ -908,8 +943,11 @@ model CurriculumComponentTerm {
   workingTerms                  WorkingCurriculumComponentTerm[]
   subjectAssignments            TeacherLoadSubjectAssignment[]
   scheduleEntries               ScheduleEntry[]
+  practicePeriods               GroupPracticePeriod[]
   studentSubgroups              StudentSubgroup[]
   lessonSessions                LessonSession[]
+  journalColumns                JournalColumn[]
+  gradeSheets                   GradeSheet[]
   /// @deprecated back-relation для ElectiveComponent.curriculumTermId (deprecated)
   electiveComponent             ElectiveComponent?
   semesterGrades                SemesterGrade[]
@@ -1053,6 +1091,7 @@ model WorkingCurriculum {
   subjectAssignments            TeacherLoadSubjectAssignment[]
   diplomaSupervisionAssignments DiplomaSupervisionAssignment[]
   schedules                     Schedule[]
+  practicePeriods               GroupPracticePeriod[]
   /// Snapshot-layer: explicit group bindings recorded at assignment time.
   /// For live/current group membership use GroupCurriculumAssignment WHERE versionId AND isActive.
   groupSnapshots                GroupWorkingCurriculumAssignment[]
@@ -1773,7 +1812,7 @@ model ParentInfo {
 
 /// Журнал адміністративних змін — write-операції з персональними даними.
 model AuditLog {
-  id     String @id @default(cuid())
+  id     String  @id @default(cuid())
   /// Nullable + SetNull: видалення користувача не стирає журнал аудиту.
   userId String? @map("user_id")
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -1863,15 +1902,15 @@ model ScheduleEntry {
   scheduleId String   @map("schedule_id")
   schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
-  dayOfWeek      Int        @map("day_of_week") // 1 = Пн ... 5 = Пт, 6 = Сб (додатковий день)
-  slotNumber     Int        @map("slot_number") // 1..5 (номер пари)
+  dayOfWeek  Int @map("day_of_week") // 1 = Пн ... 5 = Пт, 6 = Сб (додатковий день)
+  slotNumber Int @map("slot_number") // 1..5 (номер пари)
 
   /// Лише для суботи (dayOfWeek = 6): з якої по яку суботу діє пара (включно).
   /// Разова пара: dateFrom = dateTo. dateTo = null — «до кінця графіку», тобто
   /// до кінця періоду дії розкладу (підлаштовується, якщо період змінять).
   /// Для Пн–Пт обидва null: заняття діє весь період за парністю тижня.
-  dateFrom DateTime? @map("date_from") @db.Date
-  dateTo   DateTime? @map("date_to") @db.Date
+  dateFrom       DateTime?  @map("date_from") @db.Date
+  dateTo         DateTime?  @map("date_to") @db.Date
   weekParity     WeekParity @default(EVERY) @map("week_parity")
   lessonType     LessonType @map("lesson_type")
   /// null = вся група; 1/2/3 = конкретна підгрупа
@@ -1903,6 +1942,57 @@ model ScheduleEntry {
   @@index([classroomId])
   @@index([curriculumComponentTermId])
   @@map("schedule_entries")
+}
+
+/// Як практика співвідноситься з аудиторними заняттями групи в межах дат.
+/// Положення про практичну підготовку ФПО (наказ МОН № 510 від 02.05.2023),
+/// п. 2.3: навчальна практика — у відведений період АБО паралельно із заняттями.
+enum PracticeScheduleMode {
+  FULL_TIME // Суцільно: у дати практики пар немає (Пн–Сб)
+  WEEKDAYS // Обрані дні тижня: у ці дні пар немає, в інші розклад діє
+  PARTIAL_DAY // Частина дня: обрані дні + пари slotFrom..slotTo зайняті практикою
+}
+
+/// Період практики групи за наказом про практику (п. 4.5 Положення): з якої по
+/// яку дату група проходить практику з РНП. Генератор не ставить практику парами,
+/// а тижні суцільної практики віднімає від тижнів теоретичного навчання; журнал
+/// і перегляд розкладу не показують заняття, що припадають на практику.
+model GroupPracticePeriod {
+  id                        String                  @id @default(uuid())
+  groupId                   String                  @map("group_id")
+  group                     Group                   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  workingCurriculumId       String                  @map("working_curriculum_id")
+  workingCurriculum         WorkingCurriculum       @relation(fields: [workingCurriculumId], references: [id], onDelete: Cascade)
+  /// Семестр практики з РНП (лише компоненти componentType = PRACTICE).
+  curriculumComponentTermId String                  @map("curriculum_component_term_id")
+  curriculumComponentTerm   CurriculumComponentTerm @relation(fields: [curriculumComponentTermId], references: [id], onDelete: Restrict)
+
+  academicYear   String @map("academic_year")
+  semesterNumber Int    @map("semester_number")
+
+  /// Межі практики включно (UTC-північ, як у журналі).
+  dateFrom   DateTime             @map("date_from") @db.Date
+  dateTo     DateTime             @map("date_to") @db.Date
+  mode       PracticeScheduleMode @default(FULL_TIME)
+  /// Для WEEKDAYS / PARTIAL_DAY — дні тижня (1 = Пн … 6 = Сб).
+  daysOfWeek Int[]                @default([]) @map("days_of_week")
+  /// Для PARTIAL_DAY — пари, зайняті практикою (включно).
+  slotFrom   Int?                 @map("slot_from")
+  slotTo     Int?                 @map("slot_to")
+
+  orderNumber String?   @map("order_number")
+  orderDate   DateTime? @map("order_date") @db.Date
+  notes       String?
+  createdById String?   @map("created_by_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([groupId, academicYear])
+  @@index([academicYear, semesterNumber])
+  @@index([workingCurriculumId])
+  @@index([curriculumComponentTermId])
+  @@map("group_practice_periods")
 }
 
 /// Тип оперативної заміни заняття на конкретну дату (ТЗ §3.8, §7.3).
@@ -2216,6 +2306,7 @@ enum AttendanceStatus {
   ABSENT // Відсутній
   PRESENT // Присутній
   LATE // Запізнився
+  EXCUSED // Відсутній з поважної причини (н/п) — Положення про оцінювання КПЕФК п.3.7
 }
 
 /// Одна фактична подія заняття = сторінка журналу на конкретну дату.
@@ -2280,10 +2371,12 @@ model AttendanceRecord {
   /// Знімок ПІБ — аудит і стабільність, якщо студент змінить групу.
   studentName String  @map("student_name") @db.VarChar(300)
 
-  status  AttendanceStatus @default(ABSENT)
+  status   AttendanceStatus @default(ABSENT)
   /// Поточна оцінка 1..12 (національна 12-бальна; 5-бальні значення вкладаються).
-  grade   Int?
-  comment String?          @db.VarChar(1000)
+  grade    Int?
+  comment  String?          @db.VarChar(1000)
+  /// Коли пропуск відпрацьовано (Положення про організацію освітнього процесу п.4.1).
+  madeUpAt DateTime?        @map("made_up_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -2292,6 +2385,72 @@ model AttendanceRecord {
   @@index([studentId])
   @@index([lessonSessionId])
   @@map("attendance_records")
+}
+
+/// Вид додаткової колонки журналу дисципліни групи.
+enum JournalColumnKind {
+  /// Тематична оцінка (ЗСО) / проміжна атестація (ОПП) — Положення про оцінювання КПЕФК п.2.5, 3.4–3.14.
+  THEMATIC
+}
+
+/// Колонка журналу поза заняттями: тематична оцінка / проміжна атестація.
+/// Стоїть у таблиці після занять з датою ≤ date; пропозиція оцінки рахується
+/// із поточних оцінок між попередньою колонкою і цією.
+model JournalColumn {
+  id String @id @default(uuid())
+
+  groupId String @map("group_id")
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  curriculumComponentTermId String                  @map("curriculum_component_term_id")
+  curriculumComponentTerm   CurriculumComponentTerm @relation(fields: [curriculumComponentTermId], references: [id], onDelete: Restrict)
+
+  academicYear   String @map("academic_year")
+  semesterNumber Int    @map("semester_number")
+
+  kind  JournalColumnKind @default(THEMATIC)
+  title String            @db.VarChar(200)
+  /// Дата атестації — визначає місце колонки серед занять.
+  date  DateTime          @db.Date
+
+  createdById String? @map("created_by_id")
+  createdBy   User?   @relation("JournalColumnCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  grades JournalColumnGrade[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([groupId, curriculumComponentTermId, academicYear, semesterNumber])
+  @@index([curriculumComponentTermId])
+  @@map("journal_columns")
+}
+
+/// Оцінка студента в колонці журналу (тематична / проміжна атестація).
+model JournalColumnGrade {
+  id String @id @default(uuid())
+
+  columnId String        @map("column_id")
+  column   JournalColumn @relation(fields: [columnId], references: [id], onDelete: Cascade)
+
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  /// ЗСО — 1..12; ОПП — 2..5 (4-бальна шкала, п.3.12). null разом з notAttested.
+  value       Int?
+  /// «н/а» — не атестований (п.3.6, 3.13).
+  notAttested Boolean @default(false) @map("not_attested")
+  comment     String? @db.VarChar(1000)
+
+  updatedById String? @map("updated_by_id")
+  updatedBy   User?   @relation("JournalColumnGradeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([columnId, studentId])
+  @@index([studentId])
+  @@map("journal_column_grades")
 }
 
 // ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -2603,6 +2762,13 @@ model SemesterGrade {
   /// Джерело оцінки: звичайна / перезарахована / академічна мобільність (для підпису в трансcripті)
   origin        GradeOrigin         @default(REGULAR) @map("origin")
 
+  /// Відомість журналу, закриттям якої створено оцінку (null — виставлено поза журналом).
+  gradeSheetId    String?          @map("grade_sheet_id")
+  gradeSheet      GradeSheet?      @relation(fields: [gradeSheetId], references: [id], onDelete: SetNull)
+  /// Оцінку змінено після закриття відомості (скоригована, Положення про оцінювання п.2.10).
+  isAdjusted      Boolean          @default(false) @map("is_adjusted")
+  gradeSheetEntry GradeSheetEntry?
+
   previousAttemptId String?         @map("previous_attempt_id")
   previousAttempt   SemesterGrade?  @relation("RetakeChain", fields: [previousAttemptId], references: [id], onDelete: SetNull)
   nextAttempts      SemesterGrade[] @relation("RetakeChain")
@@ -2622,7 +2788,135 @@ model SemesterGrade {
   @@index([curriculumComponentTermId])
   @@index([recordedById])
   @@index([status])
+  @@index([gradeSheetId])
   @@map("semester_grades")
+}
+
+/// Вид відомості семестрового контролю: основна (спроба 1), перескладання
+/// викладачу (спроба 2), комісійна (спроба 3).
+enum GradeSheetKind {
+  REGULAR
+  RETAKE
+  COMMISSION
+}
+
+enum GradeSheetStatus {
+  OPEN // Відкрита: оцінки виставляються в журналі
+  CLOSED // Закрита: оцінки зафіксовано в SemesterGrade, редагування заблоковане
+}
+
+/// Результат студента у відомості (недопуск — окремо, GradeSheetEntry.admitted).
+enum GradeSheetOutcome {
+  GRADED // Оцінку виставлено
+  ABSENT // Не з'явився
+  ABSENT_EXCUSED // Не з'явився з поважної причини
+}
+
+/// Відомість семестрового контролю дисципліни групи, яку веде електронний журнал.
+/// Закриття фіксує оцінки в SemesterGrade (рейтинг, залікова, DOCX-відомість);
+/// повторно відкриває завідувач відділення / керівництво з причиною.
+model GradeSheet {
+  id String @id @default(uuid())
+
+  groupId String @map("group_id")
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  curriculumComponentTermId String                  @map("curriculum_component_term_id")
+  curriculumComponentTerm   CurriculumComponentTerm @relation(fields: [curriculumComponentTermId], references: [id], onDelete: Restrict)
+
+  academicYear   String @map("academic_year")
+  semesterNumber Int    @map("semester_number")
+
+  kind   GradeSheetKind   @default(REGULAR)
+  status GradeSheetStatus @default(OPEN)
+
+  /// Знімок форми контролю та шкали на момент створення.
+  controlForm TermControlForm @map("control_form")
+  gradeScale  GradeScale      @map("grade_scale")
+
+  number      String?   @db.VarChar(50)
+  controlDate DateTime? @map("control_date") @db.Date
+
+  closedAt     DateTime? @map("closed_at")
+  closedById   String?   @map("closed_by_id")
+  closedBy     User?     @relation("GradeSheetClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  reopenedAt   DateTime? @map("reopened_at")
+  reopenedById String?   @map("reopened_by_id")
+  reopenedBy   User?     @relation("GradeSheetReopenedBy", fields: [reopenedById], references: [id], onDelete: SetNull)
+  reopenReason String?   @map("reopen_reason") @db.VarChar(500)
+
+  createdById String? @map("created_by_id")
+  createdBy   User?   @relation("GradeSheetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  entries        GradeSheetEntry[]
+  semesterGrades SemesterGrade[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([groupId, curriculumComponentTermId, academicYear, kind])
+  @@index([curriculumComponentTermId])
+  @@map("grade_sheets")
+}
+
+/// Рядок відомості: семестрова за поточну роботу, допуск, результат контролю.
+model GradeSheetEntry {
+  id String @id @default(uuid())
+
+  sheetId String     @map("sheet_id")
+  sheet   GradeSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  /// Семестрова за результатами тематичних / атестацій (п.2.10, 4.11) — лише в основній відомості.
+  currentGrade  Int?               @map("current_grade")
+  /// Допуск до екзамену (п.4.9.1).
+  admitted      Boolean            @default(true)
+  outcome       GradeSheetOutcome?
+  finalGrade    Int?               @map("final_grade")
+  /// Для заліку — PASSED/NOT_PASSED; для числових оцінок обчислюється.
+  nationalGrade NationalGrade?     @map("national_grade")
+
+  /// Оцінка, створена закриттям відомості.
+  semesterGradeId String?        @unique @map("semester_grade_id")
+  semesterGrade   SemesterGrade? @relation(fields: [semesterGradeId], references: [id], onDelete: SetNull)
+
+  updatedById String? @map("updated_by_id")
+  updatedBy   User?   @relation("GradeSheetEntryUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([sheetId, studentId])
+  @@index([studentId])
+  @@map("grade_sheet_entries")
+}
+
+/// Річна оцінка з предмета ЗСО (Положення про оцінювання п.4.12–4.13):
+/// за семестровими, коригуванню не підлягає (зміни — в аудит).
+model AnnualGrade {
+  id String @id @default(uuid())
+
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  curriculumComponentId String              @map("curriculum_component_id")
+  curriculumComponent   CurriculumComponent @relation(fields: [curriculumComponentId], references: [id], onDelete: Restrict)
+
+  academicYear String @map("academic_year")
+  /// 1..12
+  value        Int
+
+  updatedById String? @map("updated_by_id")
+  updatedBy   User?   @relation("AnnualGradeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([studentId, curriculumComponentId, academicYear])
+  @@index([curriculumComponentId])
+  @@map("annual_grades")
 }
 
 // ╔══════════════════════════════════════════════════════════════════════════════╗

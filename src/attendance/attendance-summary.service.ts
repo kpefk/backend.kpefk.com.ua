@@ -72,6 +72,7 @@ export class AttendanceSummaryService {
 					attended: 0,
 					late: 0,
 					absent: 0,
+					excused: 0,
 					attendancePercent: 0,
 					averageGrade: null
 				}))
@@ -85,19 +86,32 @@ export class AttendanceSummaryService {
 
 		const summaryMap = new Map<
 			string,
-			{ attended: number; late: number; absent: number; grades: number[] }
+			{
+				attended: number
+				late: number
+				absent: number
+				excused: number
+				grades: number[]
+			}
 		>()
 
 		for (const r of records) {
 			let entry = summaryMap.get(r.studentId)
 			if (!entry) {
-				entry = { attended: 0, late: 0, absent: 0, grades: [] }
+				entry = {
+					attended: 0,
+					late: 0,
+					absent: 0,
+					excused: 0,
+					grades: []
+				}
 				summaryMap.set(r.studentId, entry)
 			}
 
 			if (r.status === AttendanceStatus.PRESENT) entry.attended++
 			else if (r.status === AttendanceStatus.LATE) entry.late++
 			else if (r.status === AttendanceStatus.ABSENT) entry.absent++
+			else if (r.status === AttendanceStatus.EXCUSED) entry.excused++
 
 			if (r.grade !== null) entry.grades.push(r.grade)
 		}
@@ -108,6 +122,7 @@ export class AttendanceSummaryService {
 			const attended = entry?.attended ?? 0
 			const late = entry?.late ?? 0
 			const absent = entry?.absent ?? 0
+			const excused = entry?.excused ?? 0
 			const presentCount = attended + late
 
 			return {
@@ -117,6 +132,7 @@ export class AttendanceSummaryService {
 				attended,
 				late,
 				absent,
+				excused,
 				attendancePercent:
 					totalLessons > 0
 						? Math.round((presentCount / totalLessons) * 100)
@@ -202,6 +218,7 @@ export class AttendanceSummaryService {
 				attended: number
 				late: number
 				absent: number
+				excused: number
 				grades: number[]
 			}
 		>()
@@ -220,6 +237,7 @@ export class AttendanceSummaryService {
 					attended: 0,
 					late: 0,
 					absent: 0,
+					excused: 0,
 					grades: []
 				}
 				byTerm.set(termId, entry)
@@ -231,6 +249,8 @@ export class AttendanceSummaryService {
 				if (rec.status === AttendanceStatus.PRESENT) entry.attended++
 				else if (rec.status === AttendanceStatus.LATE) entry.late++
 				else if (rec.status === AttendanceStatus.ABSENT) entry.absent++
+				else if (rec.status === AttendanceStatus.EXCUSED)
+					entry.excused++
 				if (rec.grade !== null) entry.grades.push(rec.grade)
 			}
 		}
@@ -247,6 +267,7 @@ export class AttendanceSummaryService {
 				attended: e.attended,
 				late: e.late,
 				absent: e.absent,
+				excused: e.excused,
 				attendancePercent:
 					e.total > 0
 						? Math.round((presentCount / e.total) * 100)

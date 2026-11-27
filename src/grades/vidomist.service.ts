@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, NotFoundException } from '@nestjs/common'
 import {
 	GradeScale,
+	GradeSheetKind,
+	GradeSheetOutcome,
 	NationalGrade,
 	SemesterGradeStatus,
 	TermControlForm
@@ -61,6 +63,12 @@ const COL_GRADE = 2200
 const COL_SIGN = 1726
 const TABLE_WIDTH = COL_NUM + COL_NAME + COL_GRADE + COL_SIGN // 9026
 
+const KIND_NOTE: Record<GradeSheetKind, string | null> = {
+	[GradeSheetKind.REGULAR]: null,
+	[GradeSheetKind.RETAKE]: 'Перескладання',
+	[GradeSheetKind.COMMISSION]: 'Комісійне перескладання'
+}
+
 @Injectable()
 export class VidomistService {
 	private readonly logger = new Logger(VidomistService.name)
@@ -70,15 +78,22 @@ export class VidomistService {
 		private readonly scaleService: GradeScaleService
 	) {}
 
+	/**
+	 * Відомість дисципліни групи. Якщо оцінки ведуться в журналі — друкується
+	 * відповідна відомість журналу (основна / перескладання / комісійна) з
+	 * неявками й недопусками; інакше — чинні семестрові оцінки.
+	 */
 	public async generate(
 		componentTermId: string,
 		groupId: string,
-		academicYear: string
+		academicYear: string,
+		kind: GradeSheetKind = GradeSheetKind.REGULAR
 	): Promise<VidomistResult> {
 		const data = await this.gatherData(
 			componentTermId,
 			groupId,
-			academicYear
+			academicYear,
+			kind
 		)
 		const doc = this.buildDocument(data)
 		const buffer = await Packer.toBuffer(doc)
@@ -94,8 +109,27 @@ export class VidomistService {
 	private async gatherData(
 		componentTermId: string,
 		groupId: string,
-		academicYear: string
+		academicYear: string,
+		kind: GradeSheetKind
 	) {
+		const sheet = await this.prisma.gradeSheet.findUnique({
+			where: {
+				groupId_curriculumComponentTermId_academicYear_kind: {
+					groupId,
+					curriculumComponentTermId: componentTermId,
+					academicYear,
+					kind
+				}
+			},
+			include: { entries: true }
+		})
+		if (!sheet && kind !== GradeSheetKind.REGULAR) {
+			throw new NotFoundException('Такої відомості в журналі немає.')
+		}
+		const entryByStudent = new Map(
+			(sheet?.entries ?? []).map(e => [e.studentId, e])
+		)
+
 		const term =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
 				where: { id: componentTermId },
@@ -164,7 +198,10 @@ export class VidomistService {
 			})
 
 		const students = await this.prisma.student.findMany({
-			where: { groupId, ...activeStudentWhere() },
+			where:
+				kind === GradeSheetKind.REGULAR
+					? { groupId, ...activeStudentWhere() }
+					: { id: { in: [...entryByStudent.keys()] } },
 			select: { id: true, personFIO: true },
 			orderBy: { personFIO: 'asc' }
 		})
@@ -180,7 +217,18 @@ export class VidomistService {
 		const gradeByStudent = new Map(grades.map(g => [g.studentId, g]))
 
 		const rows: VidomistStudentRow[] = students.map((s, idx) => {
+			const entry = entryByStudent.get(s.id)
 			const g = gradeByStudent.get(s.id)
+			// Відомість журналу: результат саме цієї відомості (не пізнішої спроби).
+			if (sheet && (entry || !g || g.gradeSheetId !== null)) {
+				return this.rowFromEntry(
+					idx + 1,
+					s.personFIO,
+					entry,
+					controlForm,
+					gradeScale
+				)
+			}
 			if (!g) {
 				return {
 					index: idx + 1,
@@ -233,6 +281,9 @@ export class VidomistService {
 		}
 
 		return {
+			kindNote: KIND_NOTE[kind],
+			sheetNumber: sheet?.number ?? null,
+			controlDate: sheet?.controlDate ?? null,
 			groupName: group.name,
 			specialtyCode: specialty.code,
 			specialtyName: specialty.name,
@@ -253,6 +304,9 @@ export class VidomistService {
 	// ── Document building ─────────────────────────────────────────────────────
 
 	private buildDocument(data: {
+		kindNote: string | null
+		sheetNumber: string | null
+		controlDate: Date | null
 		groupName: string
 		specialtyCode: string
 		specialtyName: string
@@ -266,7 +320,7 @@ export class VidomistService {
 		rows: VidomistStudentRow[]
 	}): Document {
 		const isCourseWork = data.subtitle !== 'СЕМЕСТРОВИХ ОЦІНОК'
-		const today = new Date()
+		const today = data.controlDate ?? new Date()
 
 		const children: (Paragraph | Table)[] = [
 			...this.buildHeader(data, isCourseWork),
@@ -296,7 +350,11 @@ export class VidomistService {
 	}
 
 	private buildHeader(
-		data: { subtitle: string },
+		data: {
+			subtitle: string
+			kindNote: string | null
+			sheetNumber: string | null
+		},
 		isCourseWork: boolean
 	): Paragraph[] {
 		const paragraphs: Paragraph[] = [
@@ -375,7 +433,79 @@ export class VidomistService {
 			)
 		}
 
+		if (data.kindNote || data.sheetNumber) {
+			paragraphs.push(
+				new Paragraph({
+					alignment: AlignmentType.CENTER,
+					spacing: { after: 240 },
+					children: [
+						new TextRun({
+							text: [
+								data.kindNote,
+								data.sheetNumber
+									? `№ ${data.sheetNumber}`
+									: null
+							]
+								.filter(Boolean)
+								.join(' · '),
+							bold: true,
+							size: 24
+						})
+					]
+				})
+			)
+		}
+
 		return paragraphs
+	}
+
+	/** Рядок із відомості журналу: оцінка, неявка або недопуск. */
+	private rowFromEntry(
+		index: number,
+		fullName: string,
+		entry:
+			| {
+					admitted: boolean
+					outcome: GradeSheetOutcome | null
+					finalGrade: number | null
+					nationalGrade: NationalGrade | null
+			  }
+			| undefined,
+		controlForm: TermControlForm,
+		gradeScale: GradeScale
+	): VidomistStudentRow {
+		const empty = {
+			index,
+			fullName,
+			gradeText: '',
+			finalGrade: null,
+			nationalGrade: NationalGrade.UNSATISFACTORY
+		}
+		if (!entry) return empty
+		if (!entry.admitted) return { ...empty, gradeText: 'не допущений' }
+		if (entry.outcome === GradeSheetOutcome.ABSENT)
+			return { ...empty, gradeText: 'не з’явився' }
+		if (entry.outcome === GradeSheetOutcome.ABSENT_EXCUSED)
+			return { ...empty, gradeText: 'не з’явився (поважна причина)' }
+		if (entry.outcome !== GradeSheetOutcome.GRADED || !entry.nationalGrade)
+			return empty
+		const gradeText =
+			controlForm === TermControlForm.CREDIT
+				? formatCreditText(entry.nationalGrade)
+				: entry.finalGrade !== null
+					? formatGradeText(
+							entry.finalGrade,
+							gradeScale,
+							entry.nationalGrade
+						)
+					: ''
+		return {
+			index,
+			fullName,
+			gradeText,
+			finalGrade: entry.finalGrade,
+			nationalGrade: entry.nationalGrade
+		}
 	}
 
 	private buildMetadata(

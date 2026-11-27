@@ -1,7 +1,8 @@
 import {
 	BadRequestException,
 	ConflictException,
-	Injectable
+	Injectable,
+	NotFoundException
 } from '@nestjs/common'
 import { Prisma, UserRole } from '@prisma/client'
 import { randomBytes } from 'crypto'
@@ -14,7 +15,38 @@ import { TEACHER_LINKABLE_ROLES } from './admin.constants'
 import { AdminDashboardStatsDto } from './dto/admin-dashboard-stats.dto'
 import { CreateUserDto } from './dto/create-user.dto'
 import { LinkTeacherDto } from './dto/link-teacher.dto'
+import { SetSupervisedSpecialtiesDto } from './dto/set-supervised-specialties.dto'
 import { UpdateUserByAdminDto } from './dto/update-user-by-admin.dto'
+
+/** Профілі, що показуються в адмін-списку користувачів. */
+const ADMIN_USER_INCLUDE = {
+	student: { select: { personFIO: true, groupName: true } },
+	teacher: {
+		select: {
+			id: true,
+			lastName: true,
+			firstName: true,
+			middleName: true,
+			positionName: true
+		}
+	},
+	supervisedSpecialties: {
+		select: { specialty: { select: { id: true, code: true, name: true } } },
+		orderBy: { specialty: { code: 'asc' } }
+	}
+} satisfies Prisma.UserInclude
+
+type AdminUserRow = Prisma.UserGetPayload<{
+	include: typeof ADMIN_USER_INCLUDE
+}>
+
+/** Розгортає join-таблицю в плаский список спеціальностей. */
+function toAdminUser(user: AdminUserRow) {
+	return {
+		...user,
+		supervisedSpecialties: user.supervisedSpecialties.map(s => s.specialty)
+	}
+}
 
 /**
  * Сервіс для управління користувачами адміністратором.
@@ -37,7 +69,11 @@ export class AdminService {
 	 * @returns Список користувачів.
 	 */
 	public async findAll() {
-		return this.userService.findAll()
+		const users = await this.prisma.user.findMany({
+			orderBy: { createdAt: 'desc' },
+			include: ADMIN_USER_INCLUDE
+		})
+		return users.map(toAdminUser)
 	}
 
 	/**
@@ -47,7 +83,16 @@ export class AdminService {
 	 * @throws NotFoundException - Якщо користувача не знайдено.
 	 */
 	public async findById(id: string) {
-		return this.userService.findById(id)
+		const user = await this.prisma.user.findUnique({
+			where: { id },
+			include: ADMIN_USER_INCLUDE
+		})
+		if (!user) {
+			throw new NotFoundException(
+				'Користувача не знайдено. Будь ласка, перевірте введені дані.'
+			)
+		}
+		return toAdminUser(user)
 	}
 
 	/**
@@ -149,7 +194,58 @@ export class AdminService {
 	public async update(id: string, dto: UpdateUserByAdminDto) {
 		await this.userService.findById(id)
 
-		return this.userService.updateByAdmin(id, dto)
+		await this.userService.updateByAdmin(id, dto)
+
+		// Закріплені спеціальності мають сенс лише для завідувача відділення:
+		// зі зміною ролі вони не повинні тихо «ожити», якщо роль повернуть.
+		if (dto.role && dto.role !== UserRole.HEAD_OF_DEPARTMENT) {
+			await this.prisma.departmentHeadSpecialty.deleteMany({
+				where: { userId: id }
+			})
+		}
+
+		return this.findById(id)
+	}
+
+	/**
+	 * Замінює набір спеціальностей, закріплених за завідувачем відділення.
+	 * Вони визначають групи, доступні йому на сторінці «Моя група».
+	 *
+	 * @throws BadRequestException - Роль не завідувач відділення або спеціальність не знайдено.
+	 */
+	public async setSupervisedSpecialties(
+		id: string,
+		dto: SetSupervisedSpecialtiesDto
+	) {
+		const user = await this.userService.findById(id)
+
+		if (user.role !== UserRole.HEAD_OF_DEPARTMENT) {
+			throw new BadRequestException(
+				'Закріплювати спеціальності можна лише за завідувачем відділення.'
+			)
+		}
+
+		const found = await this.prisma.specialty.count({
+			where: { id: { in: dto.specialtyIds } }
+		})
+		if (found !== dto.specialtyIds.length) {
+			throw new BadRequestException('Деякі спеціальності не знайдено.')
+		}
+
+		await this.prisma.$transaction([
+			this.prisma.departmentHeadSpecialty.deleteMany({
+				where: { userId: id, specialtyId: { notIn: dto.specialtyIds } }
+			}),
+			this.prisma.departmentHeadSpecialty.createMany({
+				data: dto.specialtyIds.map(specialtyId => ({
+					userId: id,
+					specialtyId
+				})),
+				skipDuplicates: true
+			})
+		])
+
+		return this.findById(id)
 	}
 
 	/**
@@ -317,7 +413,7 @@ export class AdminService {
 			}
 		})
 
-		return this.userService.findById(id)
+		return this.findById(id)
 	}
 
 	/**

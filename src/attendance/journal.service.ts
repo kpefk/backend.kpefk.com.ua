@@ -170,6 +170,8 @@ export class JournalService {
 					cells.set(col.sessionId, String(rec.grade))
 				} else if (rec.status === AttendanceStatus.ABSENT) {
 					cells.set(col.sessionId, 'н')
+				} else if (rec.status === AttendanceStatus.EXCUSED) {
+					cells.set(col.sessionId, 'нп')
 				} else if (rec.status === AttendanceStatus.LATE) {
 					cells.set(col.sessionId, 'зп')
 				} else {
