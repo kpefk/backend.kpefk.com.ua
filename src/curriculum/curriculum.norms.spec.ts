@@ -255,6 +255,71 @@ describe('вибіркові компоненти (Наказ МОН № 510, п
 		expect(codes(input)).not.toContain('ELECTIVE_BLOCK_OFFER_TOO_NARROW')
 	})
 
+	it('блок входить в обсяг плану обсягом вибору, а не сумою альтернатив', () => {
+		// 162 обов'язкових + блок «1 з 3» по 18 ЄКТС = 180, хоча альтернатив на 54.
+		const option = (code: string): NormComponentInput =>
+			component({
+				code,
+				totalEcts: 18,
+				isMandatory: false,
+				sectionType: 'ELECTIVE',
+				electiveBlockId: 'b1'
+			})
+		const input = baseInput({
+			components: [
+				component({ totalEcts: 162 }),
+				option('ВК 1'),
+				option('ВК 1.2'),
+				option('ВК 1.3')
+			],
+			electiveBlocks: [
+				{
+					id: 'b1',
+					name: 'Блок ВК 1',
+					maxSelections: 1,
+					optionEcts: [18, 18, 18]
+				}
+			]
+		})
+		const found = codes(input)
+		expect(found).not.toContain('ECTS_SUM_MISMATCH')
+		// Частка — 18 зі 180, а не 54 з 216.
+		expect(found).not.toContain('ELECTIVE_SHARE_BELOW_MIN')
+		expect(found).not.toContain('ELECTIVE_BLOCK_OFFER_TOO_NARROW')
+	})
+
+	it('зайва альтернатива не маскує справжню нестачу кредитів', () => {
+		const input = baseInput({
+			components: [
+				component({ totalEcts: 150 }),
+				component({
+					code: 'ВК 1',
+					totalEcts: 18,
+					isMandatory: false,
+					sectionType: 'ELECTIVE',
+					electiveBlockId: 'b1'
+				}),
+				component({
+					code: 'ВК 1.2',
+					totalEcts: 18,
+					isMandatory: false,
+					sectionType: 'ELECTIVE',
+					electiveBlockId: 'b1'
+				})
+			],
+			electiveBlocks: [
+				{
+					id: 'b1',
+					name: 'Блок ВК 1',
+					maxSelections: 1,
+					optionEcts: [18, 18]
+				}
+			]
+		})
+		// 150 + 18 = 168 ≠ 180, попри 186 ЄКТС у сумі всіх рядків.
+		expect(codes(input)).toContain('ECTS_SUM_MISMATCH')
+	})
+
 	it('порожній вибірковий блок блокує', () => {
 		const input = baseInput({
 			electiveBlocks: [

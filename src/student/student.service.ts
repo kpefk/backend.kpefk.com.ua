@@ -97,13 +97,17 @@ export class StudentService {
 			educationDateBegin: student.educationDateBegin
 		})
 
-		const result = await this.workspace.provisionAccount(email, {
-			personNameEn: student.personNameEn,
-			personFIO: student.personFIO,
-			birthday: student.birthday,
-			fullSpecialityName: student.fullSpecialityName,
-			educationDateBegin: student.educationDateBegin
-		})
+		const result = await this.workspace.provisionAccount(
+			email,
+			{
+				personNameEn: student.personNameEn,
+				personFIO: student.personFIO,
+				birthday: student.birthday,
+				fullSpecialityName: student.fullSpecialityName,
+				educationDateBegin: student.educationDateBegin
+			},
+			student.groupName
+		)
 
 		await this.prisma.student.update({
 			where: { id },
@@ -131,7 +135,8 @@ export class StudentService {
 				personFIO: true,
 				birthday: true,
 				fullSpecialityName: true,
-				educationDateBegin: true
+				educationDateBegin: true,
+				groupName: true
 			}
 		})
 
@@ -149,7 +154,11 @@ export class StudentService {
 				const email = this.workspace.buildStudentEmail(student)
 
 				const { created, password } =
-					await this.workspace.provisionAccount(email, student)
+					await this.workspace.provisionAccount(
+						email,
+						student,
+						student.groupName
+					)
 
 				await this.prisma.student.update({
 					where: { id: student.id },

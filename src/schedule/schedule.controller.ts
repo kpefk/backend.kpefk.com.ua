@@ -6,7 +6,6 @@ import {
 	HttpCode,
 	HttpStatus,
 	Param,
-	ParseIntPipe,
 	Patch,
 	Post,
 	Query,
@@ -26,13 +25,26 @@ import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
 import {
+	AcademicYearQueryDto,
+	DayScheduleQueryDto,
+	PeriodQueryDto,
+	PlacementOptionsQueryDto,
+	ScheduleQueryDto
+} from './dto/schedule-query.dto'
+import {
+	AutoAssignRoomsDto,
+	ClearScheduleDto,
 	CopyScheduleDto,
+	CopyWeekDto,
 	CreateScheduleEntryDto,
 	CreateSubstitutionDto,
 	GenerateAllSchedulesDto,
 	GenerateScheduleDto,
 	MassReplaceDto,
+	PublishManySchedulesDto,
+	SetEntryLockDto,
 	SetHomeroomDto,
+	SetSchedulePeriodDto,
 	SwapScheduleEntriesDto,
 	UpdateScheduleEntryDto,
 	UpdateScheduleSettingsDto
@@ -82,15 +94,11 @@ export class ScheduleController {
 	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
 	@Get()
 	@HttpCode(HttpStatus.OK)
-	public getSchedule(
-		@Query('groupId') groupId: string,
-		@Query('academicYear') academicYear: string,
-		@Query('semesterNumber', ParseIntPipe) semesterNumber: number
-	) {
+	public getSchedule(@Query() query: ScheduleQueryDto) {
 		return this.scheduleService.getSchedule(
-			groupId,
-			academicYear,
-			semesterNumber
+			query.groupId,
+			query.academicYear,
+			query.semesterNumber
 		)
 	}
 
@@ -100,8 +108,8 @@ export class ScheduleController {
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
 	@Get('eligible-groups')
 	@HttpCode(HttpStatus.OK)
-	public getEligibleGroups(@Query('academicYear') academicYear: string) {
-		return this.scheduleService.getEligibleGroups(academicYear)
+	public getEligibleGroups(@Query() query: AcademicYearQueryDto) {
+		return this.scheduleService.getEligibleGroups(query.academicYear)
 	}
 
 	@ApiOperation({
@@ -110,8 +118,30 @@ export class ScheduleController {
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
 	@Get('all')
 	@HttpCode(HttpStatus.OK)
-	public getAll(@Query('academicYear') academicYear: string) {
-		return this.scheduleService.getAllSchedules(academicYear)
+	public getAll(@Query() query: AcademicYearQueryDto) {
+		return this.scheduleService.getAllSchedules(query.academicYear)
+	}
+
+	@ApiOperation({
+		summary: 'Денна сітка всіх груп (Фаза 7)',
+		description:
+			'Рядки — групи, колонки — пари. На відміну від /schedule/all тут ' +
+			'рахуються конфлікти: це екран, де видно викладача одночасно ' +
+			'у двох групах. Архівні групи не показуються.'
+	})
+	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
+	@ApiQuery({
+		name: 'term',
+		required: true,
+		example: 1,
+		description: 'Позиція семестру в році: 1 = осінній, 2 = весняний.'
+	})
+	@ApiQuery({ name: 'dayOfWeek', required: true, example: 1 })
+	@ApiQuery({ name: 'weekParity', required: true, example: 'EVERY' })
+	@Get('day')
+	@HttpCode(HttpStatus.OK)
+	public getDaySchedule(@Query() query: DayScheduleQueryDto) {
+		return this.scheduleService.getDaySchedule(query)
 	}
 
 	@ApiOperation({ summary: 'Розклад викладача за період (ТЗ §3.10)' })
@@ -121,13 +151,12 @@ export class ScheduleController {
 	@HttpCode(HttpStatus.OK)
 	public getByTeacher(
 		@Param('teacherId') teacherId: string,
-		@Query('academicYear') academicYear: string,
-		@Query('semesterNumber', ParseIntPipe) semesterNumber: number
+		@Query() query: PeriodQueryDto
 	) {
 		return this.scheduleService.getByTeacher(
 			teacherId,
-			academicYear,
-			semesterNumber
+			query.academicYear,
+			query.semesterNumber
 		)
 	}
 
@@ -138,13 +167,12 @@ export class ScheduleController {
 	@HttpCode(HttpStatus.OK)
 	public getByClassroom(
 		@Param('classroomId') classroomId: string,
-		@Query('academicYear') academicYear: string,
-		@Query('semesterNumber', ParseIntPipe) semesterNumber: number
+		@Query() query: PeriodQueryDto
 	) {
 		return this.scheduleService.getByClassroom(
 			classroomId,
-			academicYear,
-			semesterNumber
+			query.academicYear,
+			query.semesterNumber
 		)
 	}
 
@@ -157,16 +185,63 @@ export class ScheduleController {
 	@Authorization(...DISPATCHER_ROLES)
 	@Get('available-subjects')
 	@HttpCode(HttpStatus.OK)
-	public getAvailableSubjects(
-		@Query('groupId') groupId: string,
-		@Query('academicYear') academicYear: string,
-		@Query('semesterNumber', ParseIntPipe) semesterNumber: number
-	) {
+	public getAvailableSubjects(@Query() query: ScheduleQueryDto) {
 		return this.scheduleService.getAvailableSubjects(
-			groupId,
-			academicYear,
-			semesterNumber
+			query.groupId,
+			query.academicYear,
+			query.semesterNumber
 		)
+	}
+
+	// ── Прогрес і пул нерозставлених пар (Фаза 5) ──────────────────────────────
+
+	@ApiOperation({
+		summary: 'Прогрес розкладу групи + пул нерозставлених пар',
+		description:
+			'Скільки пар кожної (дисципліна × вид заняття) треба за РНП і ' +
+			'скільки вже стоїть у сітці. Пул нерозставлених — позиції з ' +
+			'remainingPairs > 0. Норму рахує те саме ядро, що й генератор.'
+	})
+	@ApiQuery({ name: 'groupId', required: true })
+	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
+	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@Authorization(...DISPATCHER_ROLES)
+	@Get('progress')
+	@HttpCode(HttpStatus.OK)
+	public getProgress(@Query() query: ScheduleQueryDto) {
+		return this.scheduleService.getProgress(
+			query.groupId,
+			query.academicYear,
+			query.semesterNumber
+		)
+	}
+
+	@ApiOperation({
+		summary: 'Куди можна поставити конкретну пару',
+		description:
+			'Доступність КОЖНОЇ клітинки сітки з причинами недоступності — ' +
+			'для підсвітки валідних зон на старті перетягування.'
+	})
+	@ApiQuery({ name: 'groupId', required: true })
+	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
+	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({ name: 'curriculumComponentTermId', required: true })
+	@ApiQuery({ name: 'lessonType', required: true, example: 'LECTURE' })
+	@ApiQuery({ name: 'weekParity', required: true, example: 'EVERY' })
+	@ApiQuery({ name: 'subgroupNumber', required: false })
+	@ApiQuery({ name: 'teacherId', required: false })
+	@ApiQuery({ name: 'classroomId', required: false })
+	@ApiQuery({
+		name: 'excludeEntryId',
+		required: false,
+		description:
+			'Заняття, яке переставляють — його клітинка не рахується зайнятою.'
+	})
+	@Authorization(...DISPATCHER_ROLES)
+	@Get('placement-options')
+	@HttpCode(HttpStatus.OK)
+	public getPlacementOptions(@Query() query: PlacementOptionsQueryDto) {
+		return this.scheduleService.getPlacementOptions(query)
 	}
 
 	// ── Settings (ТЗ §3.4 — Адміністратор системи) ─────────────────────────────
@@ -214,11 +289,14 @@ export class ScheduleController {
 	}
 
 	@ApiOperation({
-		summary: 'Згенерувати розклад одразу всім групам',
+		summary:
+			'Масова генерація розкладу (всім / за курсами / обраним групам)',
 		description:
-			'Масово перегенеровує розклади всіх груп, що мають РНП на обраний ' +
-			'рік+семестр. Групи опрацьовуються послідовно з урахуванням зайнятості ' +
-			'викладачів/аудиторій. Повертає GenerateAllResultDto з підсумком по групах.'
+			'Без фільтрів перегенеровує розклади всіх груп із РНП на обраний ' +
+			'рік+семестр. Можна звузити явним списком groupIds АБО курсами ' +
+			'courses (не одночасно). Групи опрацьовуються послідовно з урахуванням ' +
+			'зайнятості викладачів/аудиторій. Групи, яким згенерувати не вдалося, ' +
+			'повертаються в results із поясненням.'
 	})
 	@ApiResponse({ status: 201, description: 'GenerateAllResultDto' })
 	@Authorization(...DISPATCHER_ROLES)
@@ -232,7 +310,13 @@ export class ScheduleController {
 		await this.audit.record(userId, 'GENERATE_ALL', dto.academicYear, {
 			semesterNumber: dto.semesterNumber,
 			groupsProcessed: result.groupsProcessed,
-			totalEntries: result.totalEntries
+			totalEntries: result.totalEntries,
+			// Який саме набір груп запускали (Фаза 3).
+			scope: dto.groupIds?.length
+				? { kind: 'groups', count: dto.groupIds.length }
+				: dto.courses?.length
+					? { kind: 'courses', courses: dto.courses }
+					: { kind: 'all' }
 		})
 		return result
 	}
@@ -311,6 +395,29 @@ export class ScheduleController {
 		return result
 	}
 
+	@ApiOperation({
+		summary: 'Закріпити / зняти закріплення занять (Фаза 1)',
+		description:
+			'Закріплене заняття переживає перегенерацію розкладу групи і не ' +
+			'звільняє свій слот. Один запис — масив із одного id. Захищає лише ' +
+			'від генерації: явне видалення заняття працює як і раніше.'
+	})
+	@ApiResponse({ status: 200, description: 'ScheduleDto (перерахований)' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post('entries/lock')
+	@HttpCode(HttpStatus.OK)
+	public async setEntryLock(
+		@Body() dto: SetEntryLockDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.setEntryLock(dto)
+		await this.audit.record(userId, 'ENTRY_LOCK', result.id, {
+			count: dto.entryIds.length,
+			isLocked: dto.isLocked
+		})
+		return result
+	}
+
 	@ApiOperation({ summary: 'Видалити заняття' })
 	@ApiResponse({ status: 200, description: 'ScheduleDto (перерахований)' })
 	@Authorization(...DISPATCHER_ROLES)
@@ -343,6 +450,30 @@ export class ScheduleController {
 		const result = await this.scheduleService.setHomeroom(dto)
 		await this.audit.record(userId, 'HOMEROOM_SET', result.id, {
 			dayOfWeek: dto.dayOfWeek
+		})
+		return result
+	}
+
+	// ── Період дії ──────────────────────────────────────────────────────────────
+
+	@ApiOperation({
+		summary: 'Задати період дії розкладу (з якого по яке число)',
+		description:
+			'Обидві дати null — повернути типовий період: від початку семестру ' +
+			'на тижні теоретичного навчання за графіком навчального процесу.'
+	})
+	@ApiResponse({ status: 200, description: 'ScheduleDto' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post('period')
+	@HttpCode(HttpStatus.OK)
+	public async setPeriod(
+		@Body() dto: SetSchedulePeriodDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.setPeriod(dto)
+		await this.audit.record(userId, 'PERIOD_SET', result.id, {
+			validFrom: dto.validFrom,
+			validTo: dto.validTo
 		})
 		return result
 	}
@@ -421,15 +552,13 @@ export class ScheduleController {
 	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
 	@Get('export/ics')
 	public async exportIcs(
-		@Query('groupId') groupId: string,
-		@Query('academicYear') academicYear: string,
-		@Query('semesterNumber', ParseIntPipe) semesterNumber: number,
+		@Query() query: ScheduleQueryDto,
 		@Res() res: Response
 	) {
 		const { filename, content } = await this.exportService.toIcs(
-			groupId,
-			academicYear,
-			semesterNumber
+			query.groupId,
+			query.academicYear,
+			query.semesterNumber
 		)
 		res.setHeader('Content-Type', 'text/calendar; charset=utf-8')
 		res.setHeader(
@@ -439,10 +568,105 @@ export class ScheduleController {
 		res.end(content)
 	}
 
+	// ── Масове очищення (Фаза 7) ────────────────────────────────────────────────
+
+	@ApiOperation({
+		summary: 'Очистити розклад групи',
+		description:
+			'ALL — видалити всі заняття, зокрема закріплені. KEEP_LOCKED — лише ' +
+			'незакріплені; оскільки ручне створення й редагування закріплюють ' +
+			'автоматично, це те саме, що «видалити лише згенероване».'
+	})
+	@ApiResponse({ status: 200, description: 'ClearScheduleResultDto' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post(':id/clear')
+	@HttpCode(HttpStatus.OK)
+	public async clearSchedule(
+		@Param('id') id: string,
+		@Body() dto: ClearScheduleDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.clearSchedule(id, dto.mode)
+		await this.audit.record(userId, 'CLEAR', result.schedule.id, {
+			mode: dto.mode,
+			deletedCount: result.deletedCount,
+			keptLockedCount: result.keptLockedCount
+		})
+		return result
+	}
+
+	// ── Копіювання тижня ────────────────────────────────────────────────────────
+
+	@ApiOperation({
+		summary: 'Скопіювати непарний тиждень на парний або навпаки',
+		description:
+			'Протилежний тиждень стає копією обраного: його власні заняття ' +
+			'видаляються, заняття тижня-джерела дублюються з протилежною парністю ' +
+			'(закріпленими). Заняття «щотижня» не змінюються.'
+	})
+	@ApiResponse({ status: 200, description: 'CopyWeekResultDto' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post(':id/copy-week')
+	@HttpCode(HttpStatus.OK)
+	public async copyWeek(
+		@Param('id') id: string,
+		@Body() dto: CopyWeekDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.copyWeek(id, dto.from)
+		await this.audit.record(userId, 'COPY_WEEK', id, {
+			from: dto.from,
+			copiedCount: result.copiedCount,
+			replacedCount: result.replacedCount
+		})
+		return {
+			schedule: await this.scheduleService.toScheduleDto(id),
+			copiedCount: result.copiedCount,
+			replacedCount: result.replacedCount
+		}
+	}
+
+	// ── Undo generation (Фаза 2) ────────────────────────────────────────────────
+
+	@ApiOperation({
+		summary: 'Скасувати останню генерацію розкладу',
+		description:
+			'Повертає розклад у стан ПЕРЕД останньою генерацією зі знімка. ' +
+			'Разом із генерацією скасовує й ручні правки, зроблені після неї. ' +
+			'Знімок після успішного відкату видаляється.'
+	})
+	@ApiResponse({ status: 200, description: 'UndoGenerationResultDto' })
+	@ApiResponse({ status: 404, description: 'Знімка для відкату немає' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post(':id/undo-generation')
+	@HttpCode(HttpStatus.OK)
+	public async undoGeneration(
+		@Param('id') id: string,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.undoGeneration(id)
+		await this.audit.record(userId, 'GENERATE_UNDO', result.schedule.id, {
+			restoredEntries: result.restoredEntries,
+			warnings: result.warnings.length
+		})
+		return result
+	}
+
 	// ── Publish ──────────────────────────────────────────────────────────────────
 
-	@ApiOperation({ summary: 'Опублікувати розклад' })
+	@ApiOperation({
+		summary: 'Опублікувати розклад',
+		description:
+			'Блокується, якщо є конфлікти зайнятості викладача або аудиторії ' +
+			'(Фаза 4). Інші конфлікти — ліміт пар на день, тип і місткість ' +
+			'аудиторії — лишаються попередженнями і публікацію не зупиняють.'
+	})
 	@ApiResponse({ status: 200, description: 'ScheduleDto' })
+	@ApiResponse({
+		status: 400,
+		description:
+			'Є блокуючі конфлікти. Тіло містить blockingConflicts: BlockingConflictDto[].'
+	})
 	@Authorization(...DISPATCHER_ROLES)
 	@Post(':id/publish')
 	@HttpCode(HttpStatus.OK)
@@ -452,6 +676,58 @@ export class ScheduleController {
 	) {
 		const result = await this.scheduleService.setStatus(id, true)
 		await this.audit.record(userId, 'PUBLISH', result.id)
+		return result
+	}
+
+	@ApiOperation({
+		summary: 'Затвердити (опублікувати) кілька розкладів одразу',
+		description:
+			'Режим «Всі групи». Кожен розклад перевіряється окремо: розклади з ' +
+			'блокуючими конфліктами (зайнятий викладач/аудиторія) лишаються ' +
+			'чернетками й повертаються в skipped, решта публікуються. Порожні ' +
+			'та вже опубліковані розклади не змінюються.'
+	})
+	@ApiResponse({ status: 200, description: 'PublishManyResultDto' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post('publish-many')
+	@HttpCode(HttpStatus.OK)
+	public async publishMany(
+		@Body() dto: PublishManySchedulesDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.publishMany(dto.scheduleIds)
+		await this.audit.record(userId, 'PUBLISH_MANY', 'bulk', {
+			requested: dto.scheduleIds.length,
+			published: result.published,
+			skipped: result.skipped.map(s => s.scheduleId)
+		})
+		return result
+	}
+
+	@ApiOperation({
+		summary: 'Автоматично замінити зайняті аудиторії',
+		description:
+			'Для занять із конфліктом «аудиторія зайнята» підбирає вільну: ' +
+			'спершу кабінет, завідувач якого — викладач пари, далі кабінет без ' +
+			'завідувача, далі будь-яку вільну. Змінені заняття закріплюються.'
+	})
+	@ApiResponse({ status: 200, description: 'AutoAssignRoomsResultDto' })
+	@Authorization(...DISPATCHER_ROLES)
+	@Post('auto-assign-rooms')
+	@HttpCode(HttpStatus.OK)
+	public async autoAssignRooms(
+		@Body() dto: AutoAssignRoomsDto,
+		@Authorized('id') userId: string
+	) {
+		const result = await this.scheduleService.autoAssignRooms(
+			dto.scheduleIds
+		)
+		await this.audit.record(userId, 'AUTO_ASSIGN_ROOMS', 'bulk', {
+			scheduleIds: dto.scheduleIds,
+			reassigned: result.reassigned,
+			ownRoom: result.ownRoom,
+			unresolved: result.unresolved
+		})
 		return result
 	}
 

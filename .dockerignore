@@ -1,0 +1,46 @@
+# Залежності та артефакти — збираються всередині образу
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+# Секрети та локальні env-файли (лише приклади можна копіювати)
+.env
+.env.*
+!.env.example
+!.env.test.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*service-account*.json
+
+# VCS, CI, IDE, агенти
+.git
+.gitignore
+.gitattributes
+.github
+.idea
+.vscode
+.claude
+.agents
+skills-lock.json
+
+# Документація, тести, локальні скрипти — у runtime не потрібні
+docs
+*.md
+test
+**/*.spec.ts
+tmp
+diag-*.js*
+scripts-diag-*.js*
+logs
+*.log
+
+# Окремий деплой (edbo-proxy має власний build context і ключі)
+deploy
+docker-compose*.yml
+docker/compose*.yml
+Dockerfile
+.dockerignore

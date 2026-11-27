@@ -41,11 +41,14 @@ export class BaseOAuthService {
 	/**
 	 * Формує URL для авторизації.
 	 *
+	 * @param state - Одноразове значення, збережене в сесії; провайдер поверне
+	 *                його на callback без змін (RFC 6749 §10.12).
 	 * @returns URL для авторизації користувача через OAuth.
 	 */
-	public getAuthUrl(): string {
+	public getAuthUrl(state: string): string {
 		const query = new URLSearchParams({
 			response_type: 'code',
+			state,
 			client_id: this.options.client_id,
 			redirect_uri: this.getRedirectUrl(),
 			scope: this.options.scopes.join(' '),

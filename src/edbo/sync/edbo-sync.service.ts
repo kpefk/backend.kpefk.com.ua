@@ -12,6 +12,7 @@ import { GroupsService } from '@/groups/groups.service'
 import { PrismaService } from '@/prisma/prisma.service'
 import { parseCoursesInfo } from '@/staff/courses-info-parser'
 
+import { isSpecialtyCodeCompatible } from './specialty-code'
 import { SYNC_KEYS, SyncStateService } from './sync-state.service'
 
 // ── Типи відповіді ЄДЕБО API: освітні програми ───────────────────
@@ -425,7 +426,8 @@ export class EdboSyncService {
 				id: true,
 				educationId: true,
 				groupName: true,
-				groupId: true
+				groupId: true,
+				corporateEmail: true
 			}
 		})
 
@@ -789,7 +791,21 @@ export class EdboSyncService {
 			const byEdeboId = await this.prisma.specialty.findFirst({
 				where: { edeboSpecialityId: specialityId }
 			})
-			if (byEdeboId) {
+			if (
+				byEdeboId &&
+				!isSpecialtyCodeCompatible(byEdeboId.code, parsed?.code ?? null)
+			) {
+				// edeboSpecialityId колись присвоєно хибно — збігом лише за назвою
+				// (122 і F3 обидві «Комп'ютерні науки»). Скидаємо і шукаємо за кодом.
+				this.logger.warn(
+					`Specialty ${byEdeboId.code} had edeboSpecialityId=${specialityId} of ` +
+						`"${specialityName}" — mapping reset.`
+				)
+				await this.prisma.specialty.update({
+					where: { id: byEdeboId.id },
+					data: { edeboSpecialityId: null }
+				})
+			} else if (byEdeboId) {
 				// Самовиправлення: замінюємо плейсхолдер EDEBO-* на реальний код.
 				if (parsed?.code && byEdeboId.code.startsWith('EDEBO-')) {
 					const code = await this.buildUniqueSpecialtyCode(
@@ -825,12 +841,13 @@ export class EdboSyncService {
 			}
 		}
 
-		// 3. За чистою назвою (для вже засіяних спеціальностей)
+		// 3. За чистою назвою (для вже засіяних спеціальностей) — лише за сумісного
+		// коду: «122 Комп'ютерні науки» не повинна потрапити в засіяну F3.
 		if (parsed?.name) {
 			const byName = await this.prisma.specialty.findFirst({
 				where: { name: { equals: parsed.name, mode: 'insensitive' } }
 			})
-			if (byName) {
+			if (byName && isSpecialtyCodeCompatible(byName.code, parsed.code)) {
 				if (
 					specialityId !== null &&
 					specialityId !== undefined &&

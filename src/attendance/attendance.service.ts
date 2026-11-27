@@ -8,7 +8,7 @@ import { AttendanceStatus, type Prisma, UserRole } from '@prisma/client'
 
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
-import { BELL_TIMES, HOMEROOM_BELL } from '@/schedule/schedule.constants'
+import { bellForSlot } from '@/schedule/schedule.constants'
 
 import {
 	AttendanceScheduleService,
@@ -82,7 +82,7 @@ export class AttendanceService {
 		)
 
 		return lessons.map((l): LessonSlotDto => {
-			const time = this.slotTime(l.slotNumber)
+			const time = this.slotTime(l.slotNumber, l.shift)
 			const session = sessionByKey.get(
 				this.sessionKey(l.groupId, l.slotNumber, l.subgroupNumber ?? 0)
 			)
@@ -279,16 +279,7 @@ export class AttendanceService {
 		await this.assertCanEditLesson(session.teacherId, actor)
 		this.assertWritable(session.date, actor.role)
 
-		const prev = await this.prisma.lessonSession.findFirst({
-			where: {
-				groupId: session.groupId,
-				date: session.date,
-				slotNumber: { lt: session.slotNumber },
-				deletedAt: null
-			},
-			orderBy: { slotNumber: 'desc' },
-			select: { records: { select: { studentId: true, status: true } } }
-		})
+		const prev = await this.findPreviousSession(session)
 		if (!prev) {
 			throw new BadRequestException(
 				'Немає попереднього заняття цієї групи сьогодні для перенесення.'
@@ -333,6 +324,29 @@ export class AttendanceService {
 		)
 
 		return this.loadAndMap(id, actor)
+	}
+
+	/**
+	 * Найближче попереднє заняття групи того ж дня — джерело для перенесення
+	 * відвідуваності. Будь-якого викладача: студенти ті самі.
+	 */
+	private findPreviousSession(session: {
+		groupId: string
+		date: Date
+		slotNumber: number
+	}): Promise<{
+		records: { studentId: string; status: AttendanceStatus }[]
+	} | null> {
+		return this.prisma.lessonSession.findFirst({
+			where: {
+				groupId: session.groupId,
+				date: session.date,
+				slotNumber: { lt: session.slotNumber },
+				deletedAt: null
+			},
+			orderBy: { slotNumber: 'desc' },
+			select: { records: { select: { studentId: true, status: true } } }
+		})
 	}
 
 	// ── Internal: resolution ────────────────────────────────────────────────────
@@ -381,7 +395,7 @@ export class AttendanceService {
 		const session = await this.prisma.lessonSession.findUnique({
 			where: { id },
 			include: {
-				group: { select: { name: true } },
+				group: { select: { name: true, shift: true } },
 				curriculumComponentTerm: {
 					select: { component: { select: { code: true } } }
 				},
@@ -413,10 +427,20 @@ export class AttendanceService {
 			}
 		})
 
-		const time = this.slotTime(session.slotNumber)
+		const time = this.slotTime(session.slotNumber, session.group.shift)
 		const canEdit =
 			(await this.canEditLesson(session.teacherId, actor)) &&
 			this.isWritable(session.date, actor.role)
+
+		// Перенесення має сенс, лише якщо попереднє заняття вже має відмітки
+		// хоча б для когось зі студентів цього заняття (напр. тієї ж підгрупи).
+		let canCarryOver = false
+		if (canEdit) {
+			const prev = await this.findPreviousSession(session)
+			const rosterIds = new Set(roster.map(s => s.studentId))
+			canCarryOver =
+				prev?.records.some(r => rosterIds.has(r.studentId)) ?? false
+		}
 
 		return {
 			id: session.id,
@@ -436,6 +460,7 @@ export class AttendanceService {
 			topic: session.topic,
 			teacherId: session.teacherId,
 			canEdit,
+			canCarryOver,
 			rows
 		}
 	}
@@ -581,10 +606,12 @@ export class AttendanceService {
 		}
 	}
 
-	private slotTime(slot: number): { start: string; end: string } {
-		const bell =
-			BELL_TIMES.find(b => b.slot === slot) ??
-			(slot === HOMEROOM_BELL.slot ? HOMEROOM_BELL : null)
+	/** Час пари залежить від зміни групи: дзвінки 1-ї та 2-ї різні (Фаза 6). */
+	private slotTime(
+		slot: number,
+		shift: number
+	): { start: string; end: string } {
+		const bell = bellForSlot(shift, slot)
 		return bell
 			? { start: bell.start, end: bell.end }
 			: { start: '', end: '' }

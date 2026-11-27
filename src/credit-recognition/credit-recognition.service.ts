@@ -12,6 +12,10 @@ import {
 	TermControlForm
 } from '@prisma/client'
 
+import {
+	effectiveControlForm,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { GradeScaleService } from '@/grades/grade-scale.service'
 import { GradesService } from '@/grades/grades.service'
 import { PrismaService } from '@/prisma/prisma.service'
@@ -299,6 +303,7 @@ export class CreditRecognitionService {
 				where: { id: item.curriculumComponentTermId },
 				select: {
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					component: {
 						select: {
 							name: true,
@@ -313,7 +318,9 @@ export class CreditRecognitionService {
 				)
 			}
 
-			const controlForm = term.controlForm ?? TermControlForm.EXAM
+			const controlForm =
+				effectiveControlForm(term.controlForm, term.workingTerms) ??
+				TermControlForm.EXAM
 			const scale = this.scaleService.scaleFromSectionType(
 				term.component.section.sectionType
 			)

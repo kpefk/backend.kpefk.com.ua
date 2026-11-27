@@ -5,9 +5,11 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { NestFactory, Reflector } from '@nestjs/core'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { RedisStore } from 'connect-redis'
 import cookieParser from 'cookie-parser'
+import { json, type NextFunction, type Request, type Response } from 'express'
 import session from 'express-session'
 import helmet from 'helmet'
 import { createClient } from 'redis'
@@ -16,6 +18,9 @@ import { AppModule } from './app.module'
 import { APP_ENV, APP_POLICY } from './config/environment'
 import { AllExceptionsFilter } from './libs/common/filters/all-exceptions.filter'
 import { DecimalSerializerInterceptor } from './libs/common/interceptors/decimal-serializer.interceptor'
+import { createAppLogger } from './libs/common/logging/app-logger'
+import { requestIdMiddleware } from './libs/common/middleware/request-id.middleware'
+import { TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT } from './libs/common/upload-limits'
 import { ms, StringValue } from './libs/common/utils/ms.util'
 import { parseBoolean } from './libs/common/utils/parse-boolean.util'
 
@@ -48,11 +53,26 @@ function assertStrongSecrets(configService: ConfigService): void {
 }
 
 async function bootstrap() {
-	const app = await NestFactory.create(AppModule)
+	const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+		logger: createAppLogger()
+	})
 
 	const configService = app.get(ConfigService)
 
 	assertStrongSecrets(configService)
+
+	// TLS термінується на Traefik (Dokploy). Довіряємо рівно TRUST_PROXY хопам:
+	// тоді req.secure/req.ip беруться з X-Forwarded-*, Secure-кука сесії
+	// видається, а rate limiter рахує реальний IP клієнта, а не IP проксі.
+	// Більше хопів, ніж є насправді, дозволило б підробити IP заголовком.
+	const trustProxyHops = Number(configService.get<string>('TRUST_PROXY') ?? 0)
+	if (trustProxyHops > 0) {
+		app.set('trust proxy', trustProxyHops)
+	}
+
+	// Першим: correlation ID має бути і в логах помилок, і у відповіді навіть
+	// для запитів, які відсіє наступне middleware.
+	app.use(requestIdMiddleware)
 
 	// Security headers (helmet). crossOriginResourcePolicy: 'cross-origin' обовʼязковий:
 	// фронтенд живе на іншому origin і вантажить фото/PDF кабінетів напряму через <img> —
@@ -76,8 +96,9 @@ async function bootstrap() {
 	})
 
 	// Логуємо runtime-помилки зʼєднання, щоб клієнт redis не кидав unhandled error.
+	const redisLogger = new Logger('Redis')
 	redis.on('error', (err: Error) =>
-		console.error('[Redis] connection error:', err.message)
+		redisLogger.error(`Session store connection error: ${err.message}`)
 	)
 
 	// Fail-fast: без робочого Redis session-store не працює, і запити, що зберігають
@@ -85,6 +106,26 @@ async function bootstrap() {
 	await redis.connect()
 
 	app.use(cookieParser(configService.getOrThrow<string>('COOKIES_SECRET')))
+
+	// Фіксація імпорту тарифікації несе рішення по всьому файлу (сотні-тисячі
+	// призначень) — це більше за глобальні 100 КБ. Ліміт піднято лише для цього
+	// маршруту; стандартний парсер Nest бачить уже прочитане тіло і пропускає його.
+	// Обгортка з іншим іменем обов'язкова: Nest НЕ реєструє глобальний парсер,
+	// якщо в стеку вже є функція з іменем `jsonParser` (ExpressAdapter.
+	// isMiddlewareApplied) — інакше решта маршрутів лишилася б без JSON-тіла.
+	const importCommitJsonParser = json({
+		limit: TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT
+	})
+	app.use(
+		'/teacher-load/import/commit',
+		function teacherLoadImportCommitBody(
+			req: Request,
+			res: Response,
+			next: NextFunction
+		): void {
+			importCommitJsonParser(req, res, next)
+		}
+	)
 
 	app.useGlobalPipes(
 		new ValidationPipe({
@@ -169,7 +210,12 @@ async function bootstrap() {
 		exposedHeaders: ['set-cookie']
 	})
 
-	await app.listen(configService.getOrThrow<number>('APPLICATION_PORT'))
+	// 0.0.0.0 явно: у контейнері застосунок має бути досяжним для Traefik
+	// через мережу Docker, а не лише з loopback.
+	await app.listen(
+		configService.getOrThrow<number>('APPLICATION_PORT'),
+		'0.0.0.0'
+	)
 
 	// Тір і його ключові запобіжники — в лог на старті. Інцидент «а чому staging
 	// пише в ЄДЕБО» має діагностуватись першим рядком логу, а не розслідуванням.
@@ -188,20 +234,22 @@ async function bootstrap() {
  * глобального exception-фільтра (фільтр ловить лише те, що сталося в межах
  * обробки HTTP-запиту).
  *
- * `unhandledRejection` лише логуємо: обірваний promise у фоновому cron'і не
- * привід вбивати інстанс, який обслуговує запити. `uncaughtException` —
- * навпаки: після нього стан процесу недостовірний, тому коректно гасимо
- * процес і віддаємо оркестратору перезапустити (enableShutdownHooks вже
- * забезпечує закриття з'єднань Prisma).
+ * Обидва випадки завершують процес з кодом 1: після необробленої помилки
+ * стан процесу недостовірний (напр. зависла транзакція чи напівзаписаний
+ * sync), а Dokploy/Docker (`restart: unless-stopped`) перезапустить контейнер
+ * у чистому стані. Це також поведінка Node за замовчуванням для
+ * `unhandledRejection` (--unhandled-rejections=throw), яку раніше глушив
+ * обробник, що лише логував.
  */
 function registerProcessHandlers(): void {
 	const logger = new Logger('Process')
 
 	process.on('unhandledRejection', (reason: unknown) => {
 		logger.error(
-			'Unhandled promise rejection',
+			'Unhandled promise rejection — зупиняємо процес',
 			reason instanceof Error ? reason.stack : String(reason)
 		)
+		process.exit(1)
 	})
 
 	process.on('uncaughtException', (error: Error) => {
@@ -212,7 +260,10 @@ function registerProcessHandlers(): void {
 
 registerProcessHandlers()
 
-bootstrap().catch(error => {
-	console.error('Application failed to start', error)
+bootstrap().catch((error: unknown) => {
+	new Logger('Bootstrap').fatal(
+		'Application failed to start',
+		error instanceof Error ? error.stack : String(error)
+	)
 	process.exit(1)
 })

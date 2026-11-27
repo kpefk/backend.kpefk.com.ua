@@ -10,6 +10,11 @@ import type { LessonType, LoadDistributionMode } from '@prisma/client'
 import { randomUUID } from 'crypto'
 import type { Request } from 'express'
 
+import {
+	effectiveControlForm,
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -73,7 +78,8 @@ const SUBJECT_INCLUDE = {
 					section: { select: { orderIndex: true } },
 					orderIndex: true
 				}
-			}
+			},
+			workingTerms: WORKING_OVERRIDES_ARGS
 		}
 	},
 	lessonAssignments: {
@@ -110,9 +116,9 @@ export class SubjectAssignmentsService {
 	 * Генерує DRAFT subject assignments із бюджету годин робочого плану.
 	 *
 	 * Правила розподілу:
-	 *  - LECTURE → stream subject (groupId = null) + один LECTURE lesson row
-	 *  - PRACTICE / LAB / SEMINAR / CONSULTATION / SPRS →
-	 *      stream subject (groupId = null);
+	 *  - LECTURE + PRACTICE / LAB / SEMINAR / CONSULTATION / SPRS (усі потокові види
+	 *      занять терміну) → ОДИН spільний stream subject (groupId = null) з окремим
+	 *      lesson row на кожен вид заняття;
 	 *      PRACTICE / LAB при subgroupCount >= 2 → окремий lesson row на кожну підгрупу
 	 *
 	 * Якщо DRAFT-записи вже існують — вони перегенеровуються.
@@ -273,43 +279,38 @@ export class SubjectAssignmentsService {
 			const year = wc.academicYear
 			const subgroupCount =
 				wct.subgroupCount ?? wct.componentTerm.subgroupCount ?? 1
+			const { componentType, practiceType } = wct.componentTerm.component
+			// Дипломні компоненти: п.20 Наказу №686 охоплює керівництво, консультування,
+			// рецензування й захист (до 20 год на здобувача) — це DiplomaSupervisionAssignment
+			// і комісія нижче. Години РНП (270/90 год «практичних») — обсяг роботи
+			// здобувача, а не викладацьке навантаження, тож потокових/контрольних записів
+			// для них не створюємо — інакше цілі сотні годин лягли б на одного викладача.
+			const isDiplomaComponent =
+				componentType === 'DIPLOMA_PROJECT' ||
+				componentType === 'QUALIFICATION_WORK_DEFENSE'
 
-			// ── Потоковий subject: лекції ────────────────────────────────────────────
-			if (wct.lectureHours > 0) {
-				const sk = `${termId}:stream`
-				const saId = randomUUID()
-				subjectRows.push({
-					id: saId,
-					workingCurriculumId,
-					curriculumComponentTermId: termId,
-					groupId: null,
-					academicYear: year,
-					primaryTeacherId: savedPrimary.get(sk) ?? null,
-					assignedById: userId,
-					status: 'DRAFT'
-				})
-				pushLessons(
-					saId,
-					sk,
-					'LECTURE',
-					wct.lectureHours,
-					subgroupCount
-				)
-			}
-
-			// ── Потоковий subject: не-лекційні потокові типи ──────────────────────────
-			// Семінари/консультації/СПРС — завжди потік. Практики/лаб — лише якщо їх
-			// режим STREAM. PER_GROUP-практики/лаб ідуть нижче окремими subject'ами.
-			const streamTypes: Array<[LessonType, number]> = [
+			// ── Потоковий subject: усі потокові види занять одного терміну ───────────
+			// Лекції + семінари/консультації/СПРС + практики/лаб у режимі STREAM належать
+			// ОДНОМУ subject'у (groupId = null). Раніше лекції та решта потокових типів
+			// створювались як ДВА окремих DRAFT-записи з однаковим ключем `${termId}:stream` —
+			// другий запис не потрапляв у UI-картку призначення викладача і лишався
+			// незаповненим, через що confirm() блокував наказ уже після того, як усі видимі
+			// ОК отримали викладача. PER_GROUP-практики/лаб ідуть нижче окремими subject'ами.
+			const streamTypes: Array<[LessonType, number]> = []
+			if (wct.lectureHours > 0)
+				streamTypes.push(['LECTURE', wct.lectureHours])
+			streamTypes.push(
 				['SEMINAR', wct.seminarHours],
 				['CONSULTATION', wct.consultationHours],
 				['SPRS', wct.independentHours]
-			]
+			)
 			if (wct.practiceMode === 'STREAM')
 				streamTypes.push(['PRACTICE', wct.practicalHours])
 			if (wct.labMode === 'STREAM')
 				streamTypes.push(['LAB', wct.labHours])
-			const activeStreamTypes = streamTypes.filter(([, h]) => h > 0)
+			const activeStreamTypes = isDiplomaComponent
+				? []
+				: streamTypes.filter(([, h]) => h > 0)
 
 			if (activeStreamTypes.length > 0) {
 				const sk = `${termId}:stream`
@@ -339,7 +340,7 @@ export class SubjectAssignmentsService {
 				perGroupTypes.push(['LAB', wct.labHours])
 			}
 
-			if (perGroupTypes.length > 0) {
+			if (perGroupTypes.length > 0 && !isDiplomaComponent) {
 				for (const gid of groupIds) {
 					const sk = `${termId}:${gid}`
 					const saId = randomUUID()
@@ -363,11 +364,13 @@ export class SubjectAssignmentsService {
 			// Завжди по групах (кожна група проходить контроль окремо), без поділу на
 			// підгрупи. Округлюємо до цілої години — LessonAssignment.hours є Int,
 			// дробові норми Наказу №686 (0.25/0.33/0.5) округлюються для облікового наказу.
-			for (const gid of groupIds) {
+			for (const gid of isDiplomaComponent ? [] : groupIds) {
 				const studentCount = studentCountByGroup.get(gid) ?? 0
 				const semesterControlHours = Math.round(
 					computeSemesterControlHours(
-						wct.componentTerm.controlForm,
+						effectiveControlForm(wct.componentTerm.controlForm, [
+							wct
+						]),
 						wct.examFormat,
 						1,
 						studentCount
@@ -382,7 +385,9 @@ export class SubjectAssignmentsService {
 				)
 				const preControlConsultationHours = Math.round(
 					computePreControlConsultationHours(
-						wct.componentTerm.controlForm,
+						effectiveControlForm(wct.componentTerm.controlForm, [
+							wct
+						]),
 						1
 					)
 				)
@@ -449,7 +454,6 @@ export class SubjectAssignmentsService {
 			// ── Per-group subjects: керівництво практикою (п.17/18) ───────────────────
 			// Завжди по групах, з підтримкою поділу на підгрупи (18 год/тижд на кожну
 			// підгрупу для навчальної практики — pushLessons() розбиває автоматично).
-			const { componentType, practiceType } = wct.componentTerm.component
 			if (componentType === 'PRACTICE') {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
@@ -533,10 +537,7 @@ export class SubjectAssignmentsService {
 			// призначається через існуючий UI (LessonTeacherSelectCell). Персональне
 			// керівництво дипломом сюди НЕ входить — воно живе в DiplomaSupervisionAssignment,
 			// поза цим DRAFT/CONFIRMED workflow.
-			if (
-				componentType === 'DIPLOMA_PROJECT' ||
-				componentType === 'QUALIFICATION_WORK_DEFENSE'
-			) {
+			if (isDiplomaComponent) {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
 					const committeeHours = Math.round(
@@ -940,13 +941,60 @@ export class SubjectAssignmentsService {
 		try {
 			confirmedCount = await this.prisma.$transaction(
 				async tx => {
-					// C0 [HARD BLOCK]: усі DRAFT мають призначеного основного викладача
+					// Записи дипломних компонентів, згенеровані до того, як їхні години
+					// перестали вважатися викладацьким навантаженням (потокові 270/90 год,
+					// залік, консультація), лишилися в DRAFT без викладача й блокували наказ.
+					// Знімаємо лише невиконані (без викладача) — призначені не чіпаємо.
+					const staleDiploma =
+						await tx.teacherLoadSubjectAssignment.deleteMany({
+							where: {
+								workingCurriculumId,
+								status: 'DRAFT',
+								primaryTeacherId: null,
+								curriculumComponentTerm: {
+									component: {
+										componentType: {
+											in: [
+												'DIPLOMA_PROJECT',
+												'QUALIFICATION_WORK_DEFENSE'
+											]
+										}
+									}
+								},
+								lessonAssignments: {
+									none: { lessonType: 'DIPLOMA_COMMITTEE' }
+								}
+							}
+						})
+					if (staleDiploma.count > 0) {
+						warnings.push(
+							`Прибрано ${staleDiploma.count} застарілих записів дипломних компонентів без викладача: ` +
+								'їхні години покриває керівництво дипломами (п.20 Наказу №686), а не викладацьке навантаження.'
+						)
+					}
+
+					// C0 [HARD BLOCK]: усі DRAFT мають призначеного основного викладача.
+					// Виняток — комісії захисту кваліфікаційних робіт (лише місця
+					// DIPLOMA_COMMITTEE): їхній склад формується навесні, тож наказ,
+					// підписаний до 01.09, не може його знати — це SOFT WARN нижче.
 					const unassignedCount =
 						await tx.teacherLoadSubjectAssignment.count({
 							where: {
 								workingCurriculumId,
 								status: 'DRAFT',
-								primaryTeacherId: null
+								primaryTeacherId: null,
+								OR: [
+									{ lessonAssignments: { none: {} } },
+									{
+										lessonAssignments: {
+											some: {
+												lessonType: {
+													not: 'DIPLOMA_COMMITTEE'
+												}
+											}
+										}
+									}
+								]
 							}
 						})
 					if (unassignedCount > 0) {
@@ -955,9 +1003,31 @@ export class SubjectAssignmentsService {
 						)
 					}
 
+					const unfilledCommittees =
+						await tx.teacherLoadSubjectAssignment.count({
+							where: {
+								workingCurriculumId,
+								status: 'DRAFT',
+								primaryTeacherId: null,
+								lessonAssignments: {
+									some: {
+										lessonType: 'DIPLOMA_COMMITTEE',
+										overrideTeacherId: null
+									}
+								}
+							}
+						})
+					if (unfilledCommittees > 0) {
+						warnings.push(
+							`Склад комісій захисту кваліфікаційних робіт не визначено (груп: ${unfilledCommittees}). ` +
+								'Години комісії не враховано в навантаженні викладачів, доки не призначено членів комісії.'
+						)
+					}
+
 					// C1 [HARD BLOCK]: ліміт 720 × rate по effectiveTeacher (за весь рік)
 					await this.assertTeacherHoursWithinLimit(
 						wc.academicYear,
+						false,
 						tx
 					)
 
@@ -1163,7 +1233,8 @@ export class SubjectAssignmentsService {
 									select: { code: true, name: true }
 								}
 							}
-						}
+						},
+						displayName: true
 					}
 				}
 			}
@@ -1175,9 +1246,12 @@ export class SubjectAssignmentsService {
 
 		for (const term of wc.componentTerms) {
 			const { componentTerm } = term
+			const name = effectiveSubjectName(componentTerm.component.name, [
+				term
+			])
 			const label = componentTerm.component.code
-				? `${componentTerm.component.code} «${componentTerm.component.name}»`
-				: `«${componentTerm.component.name}»`
+				? `${componentTerm.component.code} «${name}»`
+				: `«${name}»`
 			const where = `${label}, семестр ${componentTerm.semesterNumber}`
 
 			if (
@@ -1329,15 +1403,21 @@ export class SubjectAssignmentsService {
 	// ── Private helpers ────────────────────────────────────────────────────────
 
 	/**
-	 * C1 [HARD BLOCK]: перевіряє, що жоден effectiveTeacher не перевищує
-	 * ліміт 720 × rate год/рік з урахуванням УСІХ WC за навчальний рік.
+	 * C1 [HARD BLOCK, можна обійти через force]: перевіряє, що жоден effectiveTeacher
+	 * не перевищує ліміт 720 × rate год/рік з урахуванням УСІХ WC за навчальний рік.
 	 *
 	 * effectiveTeacherId per lesson = overrideTeacherId ?? parent.primaryTeacherId
+	 *
+	 * @param academicYear Навчальний рік.
+	 * @param force        true — не кидати виняток, а лише залогувати перевищення.
+	 * @param db           Транзакційний клієнт Prisma.
+	 * @returns            Список перевищень (порожній, якщо все в межах ліміту).
 	 */
 	private async assertTeacherHoursWithinLimit(
 		academicYear: string,
+		force = false,
 		db: Prisma.TransactionClient = this.prisma
-	): Promise<void> {
+	): Promise<string[]> {
 		const lessons = await db.teacherLoadLessonAssignment.findMany({
 			where: { subjectAssignment: { academicYear } },
 			select: {
@@ -1362,22 +1442,26 @@ export class SubjectAssignmentsService {
 		// Персональне керівництво дипломами (Наказ МОН №686, п.20) — окрема таблиця,
 		// поза TeacherLoadLessonAssignment, але враховується в тому самому 720-годинному
 		// ліміті (Ст. 60 №2745-VIII охоплює повне навчальне навантаження за рік).
+		// До реального розподілу студентів (березень) рахуємо заплановану квоту
+		// (DiplomaSupervisionQuota × 16 год) — інакше наказ, підписаний у вересні,
+		// «тихо» порушиться навесні, коли з'являться реальні призначення. Беремо
+		// max(факт, план), щоб не применшити вже наявні реальні призначення.
 		// Без явного teacherIds-фільтра — щоб не пропустити викладача, який має ЛИШЕ
-		// дипломне керівництво, без жодного звичайного заняття.
-		const diplomaHoursByTeacher =
-			await this.diplomaSupervisionService.getTeachersDiplomaHoursByAcademicYear(
+		// дипломне керівництво (реальне чи заплановане), без жодного звичайного заняття.
+		const diplomaLoadByTeacher =
+			await this.diplomaSupervisionService.getDiplomaYearlyLoadByAcademicYear(
 				academicYear,
 				undefined,
 				db
 			)
-		for (const [teacherId, diplomaHours] of diplomaHoursByTeacher) {
+		for (const [teacherId, load] of diplomaLoadByTeacher) {
 			hoursByTeacher.set(
 				teacherId,
-				(hoursByTeacher.get(teacherId) ?? 0) + diplomaHours
+				(hoursByTeacher.get(teacherId) ?? 0) + load.effectiveHours
 			)
 		}
 
-		if (hoursByTeacher.size === 0) return
+		if (hoursByTeacher.size === 0) return []
 
 		const teachers = await db.teacher.findMany({
 			where: { id: { in: [...hoursByTeacher.keys()] } },
@@ -1390,21 +1474,31 @@ export class SubjectAssignmentsService {
 			const t = byId.get(tid)
 			const rate = t?.rate.toNumber() ?? 1.0
 			const limit = teachingHoursLimit(rate)
-			if (totalHours > limit) {
+			// захист від похибок плаваючої точки при сумуванні дробових годин
+			const total = Math.round(totalHours * 100) / 100
+			if (total > limit) {
 				const name = t ? `${t.lastName} ${t.firstName}` : tid
 				exceeded.push(
-					`${name}: ${totalHours} год` +
+					`${name}: ${total} год` +
 						` (ліміт ${limit} год = ${NORM_TEACHING_HOURS_PER_RATE} × ${rate} ставки)`
 				)
 			}
 		}
 
-		if (exceeded.length > 0) {
+		if (exceeded.length === 0) return []
+
+		if (!force) {
 			throw new BadRequestException(
 				`Перевищено ліміт навчального навантаження (Ст. 60 №2745-VIII):\n` +
 					exceeded.join('\n')
 			)
 		}
+
+		this.logger.warn(
+			`Затверджено з перевищенням ліміту навчального навантаження ` +
+				`(${academicYear}):\n${exceeded.join('\n')}`
+		)
+		return exceeded
 	}
 
 	// ── Mappers ────────────────────────────────────────────────────────────────
@@ -1434,7 +1528,10 @@ export class SubjectAssignmentsService {
 			curriculumComponentTermId: row.curriculumComponentTermId,
 			componentId: ct.component.id,
 			componentCode: ct.component.code,
-			componentName: ct.component.name,
+			componentName: effectiveSubjectName(
+				ct.component.name,
+				ct.workingTerms
+			),
 			semesterNumber: ct.semesterNumber,
 			groupId: row.groupId,
 			groupName: row.group?.name ?? null,

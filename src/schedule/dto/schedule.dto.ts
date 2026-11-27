@@ -6,6 +6,8 @@ import {
 	WeekParity
 } from '@prisma/client'
 import {
+	ArrayMaxSize,
+	ArrayMinSize,
 	IsArray,
 	IsBoolean,
 	IsEnum,
@@ -15,6 +17,7 @@ import {
 	IsString,
 	IsUrl,
 	IsUUID,
+	Matches,
 	Max,
 	Min,
 	ValidateIf
@@ -56,9 +59,14 @@ export class ScheduleSubstitutionDto {
 
 export class ScheduleEntryDto {
 	id!: string
+	/** 1 = Пн ... 5 = Пт, 6 = Сб (додатковий день із прив'язкою до дат). */
 	dayOfWeek!: number
 	slotNumber!: number
 	weekParity!: WeekParity
+	/** Лише субота: перша субота дії, `YYYY-MM-DD`. Для Пн–Пт — null. */
+	dateFrom!: string | null
+	/** Лише субота: остання субота включно; null — до кінця графіку. */
+	dateTo!: string | null
 	lessonType!: LessonType
 	subgroupNumber!: number | null
 
@@ -72,14 +80,37 @@ export class ScheduleEntryDto {
 	/** Посилання на онлайн-конференцію (дистанційне/змішане заняття, ТЗ §3.6). */
 	onlineUrl!: string | null
 
+	/** Закріплене диспетчером — перегенерація його не чіпає (Фаза 1). */
+	isLocked!: boolean
+
 	/** Оперативні заміни/перенесення на конкретні дати (ТЗ §3.8). */
 	substitutions!: ScheduleSubstitutionDto[]
 
-	/** Конфлікти (викладач/аудиторія/група/місткість/тип) — не блокуючі. */
+	/** Конфлікти (викладач/аудиторія/група/місткість/тип) — тексти для показу. */
 	conflicts!: string[]
+
+	/**
+	 * Чи є серед конфліктів такий, що блокує публікацію (зайнятий викладач або
+	 * аудиторія). Решта конфліктів — лише попередження (Фаза 4).
+	 */
+	hasBlockingConflict!: boolean
 
 	createdAt!: string
 	updatedAt!: string
+}
+
+/** Період дії розкладу (з якого по яке число діє тижнева сітка). */
+export class SchedulePeriodDto {
+	/** Перший день дії, `YYYY-MM-DD`. Його тиждень — перший (непарний). */
+	validFrom!: string
+	/** Останній день дії включно, `YYYY-MM-DD`. */
+	validTo!: string
+	/** Скільки календарних тижнів охоплює період. */
+	weeks!: number
+	/** Тижнів теоретичного навчання за графіком навчального процесу (або типово 16). */
+	teachingWeeks!: number
+	/** true — задано диспетчером; false — розраховано автоматично. */
+	isCustom!: boolean
 }
 
 export class ScheduleDto {
@@ -91,9 +122,172 @@ export class ScheduleDto {
 	semesterNumber!: number
 	status!: ScheduleStatus
 	generatedAt!: string | null
+	/** Зміна навчання групи: 1 = ранкова, 2 = післяобідня (Фаза 6). */
+	shift!: number
 	/** День виховної години (1=Пн..5=Пт) або null, якщо не призначено (ТЗ §3.5). */
 	homeroomDayOfWeek!: number | null
+	/**
+	 * Коли зроблено знімок для «Скасувати генерацію» (Фаза 2), або null,
+	 * якщо відкат недоступний.
+	 */
+	undoAvailableAt!: string | null
+	period!: SchedulePeriodDto
 	entries!: ScheduleEntryDto[]
+}
+
+/**
+ * Конфлікт, що блокує публікацію розкладу (Фаза 4). Повертається у тілі 400,
+ * щоб диспетчер бачив саме те заняття, яке заважає.
+ */
+export class BlockingConflictDto {
+	entryId!: string
+	dayOfWeek!: number
+	slotNumber!: number
+	weekParity!: WeekParity
+	subjectName!: string
+	lessonType!: LessonType
+	subgroupNumber!: number | null
+	/** 'TEACHER_BUSY' | 'CLASSROOM_BUSY'. */
+	kind!: string
+	/** Готовий до показу опис із назвою заняття й місцем у сітці. */
+	message!: string
+}
+
+// ─── Прогрес і пул нерозставлених пар (Фаза 5) ────────────────────────────────
+
+/** Норма vs розставлено для однієї (дисципліна × вид заняття). */
+export class ScheduleProgressItemDto {
+	curriculumComponentTermId!: string
+	componentCode!: string | null
+	subjectName!: string
+	lessonType!: LessonType
+	/** Кількість підгруп (1 = без поділу) — скільки занять створює одне розміщення. */
+	subgroupCount!: number
+	/** Скільки пар 2-тижневого циклу треба за РНП. */
+	requiredPairs!: number
+	/** Скільки вже стоїть у сітці (різні клітинки день+слот+парність). */
+	placedPairs!: number
+	/** requiredPairs − placedPairs, не менше 0. Пул — це позиції з remaining > 0. */
+	remainingPairs!: number
+	/** Викладач за педнавантаженням — підставляється при перетягуванні. */
+	defaultTeacher!: ScheduleTeacherRefDto | null
+}
+
+/**
+ * Відповідь GET /schedule/progress — індикатор «Заплановано X з Y» і водночас
+ * джерело пулу нерозставлених пар (позиції з remainingPairs > 0).
+ */
+export class ScheduleProgressDto {
+	hasWorkingCurriculum!: boolean
+	totalRequiredPairs!: number
+	totalPlacedPairs!: number
+	/** Скільки пар ще без місця в сітці (сума remainingPairs). */
+	totalRemainingPairs!: number
+	items!: ScheduleProgressItemDto[]
+}
+
+/** Чому в клітинку не можна поставити пару. */
+export class PlacementBlockerDto {
+	/** 'GROUP_BUSY' | 'TEACHER_BUSY' | 'CLASSROOM_BUSY' | 'DAILY_LIMIT'. */
+	kind!: string
+	message!: string
+}
+
+/** Одна клітинка сітки у відповіді про варіанти розміщення. */
+export class PlacementOptionDto {
+	dayOfWeek!: number
+	slotNumber!: number
+	available!: boolean
+	blockers!: PlacementBlockerDto[]
+}
+
+/** Відповідь GET /schedule/placement-options. */
+export class PlacementOptionsDto {
+	weekParity!: WeekParity
+	/** Максимальний номер пари для форми навчання цієї групи. */
+	maxSlotNumber!: number
+	options!: PlacementOptionDto[]
+}
+
+// ─── Денна сітка всіх груп (Фаза 7) ───────────────────────────────────────────
+
+/** Один рядок денної сітки — група з її заняттями цього дня. */
+export class DayScheduleGroupDto {
+	groupId!: string
+	groupName!: string
+	scheduleId!: string
+	status!: ScheduleStatus
+	/** Наскрізний семестр групи в цьому сезоні. */
+	semesterNumber!: number
+	/** Зміна навчання: визначає реальний час пари (Фаза 6). */
+	shift!: number
+	/** Заняття цього дня, видимі на обраному тижні, з конфліктами. */
+	entries!: ScheduleEntryDto[]
+}
+
+/** Відповідь GET /schedule/day — рядки-групи × колонки-пари. */
+export class DayScheduleDto {
+	academicYear!: string
+	/** Позиція семестру в навчальному році: 1 = осінній, 2 = весняний. */
+	term!: number
+	dayOfWeek!: number
+	weekParity!: WeekParity
+	/** Скільки колонок-пар малювати. */
+	maxSlotNumber!: number
+	/** Чи є в сітці групи різних змін — тоді єдиний час колонки показувати не можна. */
+	mixedShifts!: boolean
+	groups!: DayScheduleGroupDto[]
+}
+
+// ─── Масове очищення розкладу (Фаза 7) ────────────────────────────────────────
+
+export enum ClearScheduleMode {
+	/** Видалити всі заняття групи, зокрема закріплені. */
+	ALL = 'ALL',
+	/** Видалити лише незакріплені — тобто те, що поставив генератор. */
+	KEEP_LOCKED = 'KEEP_LOCKED'
+}
+
+export class ClearScheduleDto {
+	@IsEnum(ClearScheduleMode)
+	mode!: ClearScheduleMode
+}
+
+/** Тиждень-джерело копіювання: ODD — непарний (чисельник), EVEN — парний (знаменник). */
+export enum CopyWeekSource {
+	ODD = 'ODD',
+	EVEN = 'EVEN'
+}
+
+/** POST /schedule/:id/copy-week — протилежний тиждень стає копією обраного. */
+export class CopyWeekDto {
+	@IsEnum(CopyWeekSource)
+	from!: CopyWeekSource
+}
+
+export class CopyWeekResultDto {
+	schedule!: ScheduleDto
+	/** Скільки занять скопійовано в протилежний тиждень. */
+	copiedCount!: number
+	/** Скільки занять протилежного тижня замінено (видалено перед копіюванням). */
+	replacedCount!: number
+}
+
+export class ClearScheduleResultDto {
+	schedule!: ScheduleDto
+	/** Скільки занять видалено. */
+	deletedCount!: number
+	/** Скільки закріплених залишилося недоторканими. */
+	keptLockedCount!: number
+}
+
+/** Відповідь POST /schedule/:id/undo-generation. */
+export class UndoGenerationResultDto {
+	schedule!: ScheduleDto
+	/** Скільки занять фактично відновлено зі знімка. */
+	restoredEntries!: number
+	/** Що довелося пропустити або знеструмити (порожньо = відкат чистий). */
+	warnings!: string[]
 }
 
 /** Відповідь GET /schedule — schedule може бути null, якщо ще не створено / нема РНП. */
@@ -132,6 +326,67 @@ export class GenerateAllResultDto {
 	results!: GenerateAllGroupResultDto[]
 }
 
+/** Тіло POST /schedule/publish-many — масове затвердження розкладів. */
+export class PublishManySchedulesDto {
+	@IsArray()
+	@ArrayMinSize(1)
+	@ArrayMaxSize(200)
+	@IsUUID('4', { each: true })
+	scheduleIds!: string[]
+}
+
+/** Розклад, який не вдалося затвердити під час масової публікації. */
+export class PublishManySkippedDto {
+	scheduleId!: string
+	groupName!: string
+	/** Блокуючі конфлікти (зайнятий викладач / аудиторія). */
+	blockingConflicts!: BlockingConflictDto[]
+}
+
+/** Тіло POST /schedule/auto-assign-rooms. */
+export class AutoAssignRoomsDto {
+	@IsArray()
+	@ArrayMinSize(1)
+	@ArrayMaxSize(200)
+	@IsUUID('4', { each: true })
+	scheduleIds!: string[]
+}
+
+/** Одна автоматична заміна аудиторії. */
+export class RoomReassignmentDto {
+	entryId!: string
+	groupName!: string
+	subjectName!: string
+	dayOfWeek!: number
+	slotNumber!: number
+	fromRoom!: string
+	/** null — вільної аудиторії не знайшлося. */
+	toRoom!: string | null
+	/** Пара отримала кабінет, завідувач якого — її викладач. */
+	ownRoom!: boolean
+}
+
+/** Відповідь POST /schedule/auto-assign-rooms. */
+export class AutoAssignRoomsResultDto {
+	/** Скільки занять отримали нову аудиторію. */
+	reassigned!: number
+	/** Скільки з них — у кабінет свого викладача-завідувача. */
+	ownRoom!: number
+	/** Скільки конфліктів лишилось без вільної аудиторії. */
+	unresolved!: number
+	changes!: RoomReassignmentDto[]
+}
+
+/** Відповідь POST /schedule/publish-many. */
+export class PublishManyResultDto {
+	/** Скільки розкладів переведено в PUBLISHED цим запитом. */
+	published!: number
+	/** Скільки вже були опубліковані — їх не чіпали. */
+	alreadyPublished!: number
+	/** Розклади з блокуючими конфліктами — лишились чернетками. */
+	skipped!: PublishManySkippedDto[]
+}
+
 /** Група в селекторі розкладу + прапор наявності РНП на рік. */
 export class EligibleGroupDto {
 	groupId!: string
@@ -140,6 +395,13 @@ export class EligibleGroupDto {
 	workingCurriculumId!: string | null
 	/** Семестри робочого плану на цей рік (для селектора семестру). */
 	semesterNumbers!: number[]
+	/** Зміна навчання групи: 1 = ранкова, 2 = післяобідня (Фаза 6). */
+	shift!: number
+	/**
+	 * Курс (паралель) групи: з ЄДЕБО (`Student.courseId`), за відсутності —
+	 * розібраний із назви групи. null = визначити не вдалося.
+	 */
+	course!: number | null
 }
 
 /** Доступний для додавання вид заняття (з дефолтним викладачем із навантаження). */
@@ -173,7 +435,10 @@ export class GenerateScheduleDto {
 	semesterNumber!: number
 }
 
-/** Масова генерація розкладу всім групам із РНП на цей рік+семестр. */
+/**
+ * Масова генерація розкладу. Без фільтрів — усім групам із РНП на цей
+ * рік+семестр; інакше — лише обраному набору (Фаза 3).
+ */
 export class GenerateAllSchedulesDto {
 	@IsString()
 	academicYear!: string
@@ -183,6 +448,22 @@ export class GenerateAllSchedulesDto {
 	@Min(1)
 	@Max(2)
 	semesterNumber!: number
+
+	/** Явний список груп. Не можна поєднувати з `courses`. */
+	@IsOptional()
+	@IsArray()
+	@ArrayMaxSize(200)
+	@IsUUID('4', { each: true })
+	groupIds?: string[]
+
+	/** Курси (паралелі), групи яких треба згенерувати. Не можна поєднувати з `groupIds`. */
+	@IsOptional()
+	@IsArray()
+	@ArrayMaxSize(10)
+	@IsInt({ each: true })
+	@Min(1, { each: true })
+	@Max(6, { each: true })
+	courses?: number[]
 }
 
 export class CreateScheduleEntryDto {
@@ -202,10 +483,30 @@ export class CreateScheduleEntryDto {
 	@Max(6)
 	dayOfWeek!: number
 
+	/** Sanity-межа; реальний ліміт за формою навчання перевіряє ScheduleService. */
 	@IsInt()
 	@Min(1)
 	@Max(8)
 	slotNumber!: number
+
+	/**
+	 * Лише для суботи (dayOfWeek = 6): перша субота дії, `YYYY-MM-DD`.
+	 * Для Пн–Пт ігнорується.
+	 */
+	@IsOptional()
+	@ValidateIf((o: { dateFrom?: string | null }) => o.dateFrom !== null)
+	@Matches(/^\d{4}-\d{2}-\d{2}$/, {
+		message: 'dateFrom має бути у форматі YYYY-MM-DD'
+	})
+	dateFrom?: string | null
+
+	/** Остання субота включно; null — «до кінця графіку» (періоду розкладу). */
+	@IsOptional()
+	@ValidateIf((o: { dateTo?: string | null }) => o.dateTo !== null)
+	@Matches(/^\d{4}-\d{2}-\d{2}$/, {
+		message: 'dateTo має бути у форматі YYYY-MM-DD'
+	})
+	dateTo?: string | null
 
 	@IsEnum(WeekParity)
 	weekParity!: WeekParity
@@ -213,10 +514,12 @@ export class CreateScheduleEntryDto {
 	@IsEnum(LessonType)
 	lessonType!: LessonType
 
+	/** Sanity-межа; реальний ліміт поділу перевіряє ScheduleService. */
 	@IsOptional()
 	@ValidateIf((o: CreateScheduleEntryDto) => o.subgroupNumber !== null)
 	@IsInt()
 	@Min(1)
+	@Max(10)
 	subgroupNumber?: number | null
 
 	@IsUUID('4')
@@ -258,11 +561,31 @@ export class UpdateScheduleEntryDto {
 	@Max(6)
 	dayOfWeek?: number
 
+	/** Sanity-межа; реальний ліміт за формою навчання перевіряє ScheduleService. */
 	@IsOptional()
 	@IsInt()
 	@Min(1)
 	@Max(8)
 	slotNumber?: number
+
+	/**
+	 * Лише для суботи (dayOfWeek = 6): перша субота дії, `YYYY-MM-DD`.
+	 * Для Пн–Пт ігнорується.
+	 */
+	@IsOptional()
+	@ValidateIf((o: { dateFrom?: string | null }) => o.dateFrom !== null)
+	@Matches(/^\d{4}-\d{2}-\d{2}$/, {
+		message: 'dateFrom має бути у форматі YYYY-MM-DD'
+	})
+	dateFrom?: string | null
+
+	/** Остання субота включно; null — «до кінця графіку» (періоду розкладу). */
+	@IsOptional()
+	@ValidateIf((o: { dateTo?: string | null }) => o.dateTo !== null)
+	@Matches(/^\d{4}-\d{2}-\d{2}$/, {
+		message: 'dateTo має бути у форматі YYYY-MM-DD'
+	})
+	dateTo?: string | null
 
 	@IsOptional()
 	@IsEnum(WeekParity)
@@ -272,10 +595,12 @@ export class UpdateScheduleEntryDto {
 	@IsEnum(LessonType)
 	lessonType?: LessonType
 
+	/** Sanity-межа; реальний ліміт поділу перевіряє ScheduleService. */
 	@IsOptional()
 	@ValidateIf((o: UpdateScheduleEntryDto) => o.subgroupNumber !== null)
 	@IsInt()
 	@Min(1)
+	@Max(10)
 	subgroupNumber?: number | null
 
 	@IsOptional()
@@ -348,6 +673,33 @@ export class SetHomeroomDto {
 	dayOfWeek!: number | null
 }
 
+// ─── Період дії ───────────────────────────────────────────────────────────────
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+export class SetSchedulePeriodDto {
+	@IsUUID('4')
+	groupId!: string
+
+	@IsString()
+	academicYear!: string
+
+	@IsInt()
+	@Min(1)
+	@Max(12)
+	semesterNumber!: number
+
+	/** `YYYY-MM-DD`; null разом із validTo — повернути типовий період. */
+	@ValidateIf((o: SetSchedulePeriodDto) => o.validFrom !== null)
+	@Matches(DATE_ONLY, { message: 'validFrom має бути у форматі YYYY-MM-DD' })
+	validFrom!: string | null
+
+	/** `YYYY-MM-DD` включно; null разом із validFrom — типовий період. */
+	@ValidateIf((o: SetSchedulePeriodDto) => o.validTo !== null)
+	@Matches(DATE_ONLY, { message: 'validTo має бути у форматі YYYY-MM-DD' })
+	validTo!: string | null
+}
+
 // ─── Copy + mass operations (ТЗ §3.8) ─────────────────────────────────────────
 
 export class CopyScheduleDto {
@@ -371,6 +723,21 @@ export class CopyScheduleDto {
 	@IsOptional()
 	@IsBoolean()
 	overwrite?: boolean
+}
+
+/**
+ * Закріпити/зняти закріплення занять (Фаза 1). Один запис = масив із одного id.
+ * Усі заняття мають належати одному розкладу.
+ */
+export class SetEntryLockDto {
+	@IsArray()
+	@ArrayMinSize(1)
+	@ArrayMaxSize(500)
+	@IsUUID('4', { each: true })
+	entryIds!: string[]
+
+	@IsBoolean()
+	isLocked!: boolean
 }
 
 /** Масова заміна викладача/аудиторії для набору занять (ТЗ §3.8). */

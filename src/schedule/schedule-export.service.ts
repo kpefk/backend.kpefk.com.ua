@@ -1,23 +1,26 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import type { WeekParity } from '@prisma/client'
 
+import { effectiveSubjectName } from '@/curriculum/working-curricula/working-overrides'
 import { PrismaService } from '@/prisma/prisma.service'
 
-import {
-	BELL_TIMES,
-	HOMEROOM_BELL,
-	LESSON_TYPE_LABELS
-} from './schedule.constants'
+import type { SchedulePeriodDto } from './dto/schedule.dto'
+import { mondayOf, toDateOnly } from './schedule-period'
+import { bellForSlot, LESSON_TYPE_LABELS } from './schedule.constants'
 import { ENTRY_INCLUDE, teacherShort } from './schedule.helpers'
+import { ScheduleService } from './schedule.service'
 
 /**
  * Експорт розкладу групи в iCalendar (.ics) (ТЗ §3.11).
- * Кожне заняття розгортається в RRULE на тижнях навчання семестру.
+ * Кожне заняття розгортається в RRULE у межах періоду дії розкладу.
  * Парність (чисельник/знаменник) кодуємо інтервалом 2 тижні.
  */
 @Injectable()
 export class ScheduleExportService {
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly scheduleService: ScheduleService
+	) {}
 
 	public async toIcs(
 		groupId: string,
@@ -36,14 +39,16 @@ export class ScheduleExportService {
 		})
 		if (!schedule) throw new NotFoundException('Розклад не знайдено.')
 
-		// Понеділок першого тижня семестру (орієнтовно 1 вересня / 1 лютого року).
-		const startMonday = this.semesterStartMonday(
-			academicYear,
-			semesterNumber
-		)
-		const weeks = await this.semesterWeeks(
-			schedule.workingCurriculumId,
-			semesterNumber
+		const period = (
+			await this.scheduleService.resolvePeriods([schedule])
+		).get(schedule.id) as SchedulePeriodDto
+		const validFrom = this.localDate(period.validFrom)
+		const validTo = this.localDate(period.validTo)
+		// Тиждень, що містить validFrom, — перший (непарний).
+		const startMonday = this.localDate(
+			mondayOf(new Date(`${period.validFrom}T00:00:00Z`))
+				.toISOString()
+				.slice(0, 10)
 		)
 
 		const lines: string[] = [
@@ -55,21 +60,39 @@ export class ScheduleExportService {
 		]
 
 		for (const e of schedule.entries) {
-			const bell =
-				BELL_TIMES.find(b => b.slot === e.slotNumber) ??
-				(e.slotNumber === HOMEROOM_BELL.slot ? HOMEROOM_BELL : null)
+			// Час пари залежить від зміни групи (Фаза 6).
+			const bell = bellForSlot(schedule.group.shift, e.slotNumber)
 			if (!bell) continue
 
-			const { start, count, interval } = this.recurrence(
-				startMonday,
-				e.dayOfWeek,
-				e.weekParity,
-				weeks
-			)
+			// Суботня пара діє лише у свої дати: з dateFrom по dateTo (або до
+			// кінця періоду), щотижня. Решта — тижневий шаблон за парністю.
+			const saturday = e.dateFrom
+				? {
+						start: this.localDate(toDateOnly(e.dateFrom)),
+						end: e.dateTo
+							? this.localDate(toDateOnly(e.dateTo))
+							: validTo
+					}
+				: null
+			const { start, interval } = saturday
+				? { start: saturday.start, interval: 1 }
+				: this.recurrence(
+						startMonday,
+						validFrom,
+						e.dayOfWeek,
+						e.weekParity
+					)
+			const lastDay =
+				saturday && saturday.end < validTo ? saturday.end : validTo
+			if (start > lastDay) continue
+			const entryUntil = `${this.icsDateTime(lastDay).slice(0, 8)}T235959`
 			const dtStart = this.withTime(start, bell.start)
 			const dtEnd = this.withTime(start, bell.end)
 			const summaryParts = [
-				e.curriculumComponentTerm.component.name,
+				effectiveSubjectName(
+					e.curriculumComponentTerm.component.name,
+					e.curriculumComponentTerm.workingTerms
+				),
 				`(${LESSON_TYPE_LABELS[e.lessonType] ?? e.lessonType})`
 			]
 			if (e.subgroupNumber !== null)
@@ -86,7 +109,7 @@ export class ScheduleExportService {
 				`DTSTAMP:${this.icsDateTime(new Date())}`,
 				`DTSTART:${this.icsDateTime(dtStart)}`,
 				`DTEND:${this.icsDateTime(dtEnd)}`,
-				`RRULE:FREQ=WEEKLY;INTERVAL=${interval};COUNT=${count}`,
+				`RRULE:FREQ=WEEKLY;INTERVAL=${interval};UNTIL=${entryUntil}`,
 				`SUMMARY:${this.escape(summaryParts.join(' '))}`
 			)
 			if (descParts.length > 0) {
@@ -109,60 +132,31 @@ export class ScheduleExportService {
 
 	// ── Helpers ─────────────────────────────────────────────────────────────────
 
-	/** Перша дата заняття + к-сть повторів та інтервал тижнів за парністю. */
+	/**
+	 * Перша дата заняття та інтервал тижнів за парністю. Якщо період почався
+	 * посеред тижня і цей день уже минув — перше заняття на наступному тижні
+	 * тієї самої парності.
+	 */
 	private recurrence(
 		startMonday: Date,
+		validFrom: Date,
 		dayOfWeek: number,
-		parity: WeekParity,
-		weeks: number
-	): { start: Date; count: number; interval: number } {
+		parity: WeekParity
+	): { start: Date; interval: number } {
 		const firstWeekOffset = parity === 'EVEN' ? 1 : 0
 		const interval = parity === 'EVERY' ? 1 : 2
-		const start = this.addDays(
+		let start = this.addDays(
 			startMonday,
 			firstWeekOffset * 7 + (dayOfWeek - 1)
 		)
-		const count =
-			parity === 'EVERY'
-				? weeks
-				: Math.ceil((weeks - firstWeekOffset) / 2)
-		return { start, count: Math.max(1, count), interval }
+		while (start < validFrom) start = this.addDays(start, interval * 7)
+		return { start, interval }
 	}
 
-	private async semesterWeeks(
-		workingCurriculumId: string,
-		semesterNumber: number
-	): Promise<number> {
-		const wc = await this.prisma.workingCurriculum.findUnique({
-			where: { id: workingCurriculumId },
-			select: { versionId: true }
-		})
-		if (!wc) return 16
-		const count = await this.prisma.academicCalendarEntry.count({
-			where: {
-				versionId: wc.versionId,
-				semesterNumber,
-				weekType: 'INSTRUCTION'
-			}
-		})
-		return count > 0 ? count : 16
-	}
-
-	/** Орієнтовний понеділок початку семестру за навчальним роком. */
-	private semesterStartMonday(
-		academicYear: string,
-		semesterNumber: number
-	): Date {
-		const startYear =
-			Number(academicYear.split('-')[0]) || new Date().getFullYear()
-		// Непарний семестр — вересень того ж року; парний — лютий наступного.
-		const base =
-			semesterNumber % 2 === 1
-				? new Date(startYear, 8, 1) // 1 вересня
-				: new Date(startYear + 1, 1, 1) // 1 лютого
-		const day = base.getDay() // 0=нд..6=сб
-		const deltaToMonday = day === 0 ? 1 : day === 1 ? 0 : 8 - day
-		return this.addDays(base, deltaToMonday)
+	/** `YYYY-MM-DD` → локальна північ (ICS пишемо в локальному часі без TZ). */
+	private localDate(value: string): Date {
+		const [y, m, d] = value.split('-').map(Number)
+		return new Date(y, m - 1, d)
 	}
 
 	private addDays(d: Date, days: number): Date {

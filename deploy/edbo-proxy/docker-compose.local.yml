@@ -1,0 +1,36 @@
+# ЄДЕБО Proxy захисту — ЛОКАЛЬНА РОЗРОБКА. НЕ ДЛЯ PRODUCTION (див. docker-compose.yml).
+#
+#   cd deploy/edbo-proxy
+#   docker compose -f docker-compose.local.yml up -d --build
+#
+# Файли беруться з цього каталогу (усі в .gitignore): sc2pi.tar, key/Key-6.dat,
+# certkey/*.cer, config/scp.ini.
+
+services:
+    edbo-proxy:
+        build:
+            context: .
+            dockerfile: Dockerfile
+            platforms:
+                - linux/386
+        restart: unless-stopped
+
+        # Gate2 публікуємо ТІЛЬКИ на loopback. У dev бекенд працює на хості
+        # (`bun run start:dev`) і дістає проксі лише через опублікований порт
+        # (EDBO_BASE_URL=http://localhost:8080/data/EDEBOWebApi).
+        # 127.0.0.1 принципове: без нього тунель у бойовий ЄДЕБО відкрився б
+        # на всіх інтерфейсах машини.
+        ports:
+            - '127.0.0.1:8080:8080'
+
+        volumes:
+            - ./sc2pi.tar:/opt/sc2pi/sc2pi.tar:ro
+            - ./key/Key-6.dat:/Key-6.dat:ro
+            - ./certkey:/home/proxy/certkey:ro
+            - ./config/scp.ini:/home/proxy/scp.ini:ro
+
+        logging:
+            driver: json-file
+            options:
+                max-size: '10m'
+                max-file: '3'

@@ -142,5 +142,7 @@ export class LessonSessionDto {
 	topic!: string | null
 	teacherId!: string
 	canEdit!: boolean
+	/** Є попереднє заняття групи сьогодні з відмітками для цих студентів. */
+	canCarryOver!: boolean
 	rows!: AttendanceRowDto[]
 }

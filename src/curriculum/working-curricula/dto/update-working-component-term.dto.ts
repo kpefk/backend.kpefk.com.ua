@@ -1,13 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger'
-import { ExamFormat } from '@prisma/client'
+import { ExamFormat, TermControlForm } from '@prisma/client'
 import {
 	IsEnum,
 	IsInt,
 	IsNumber,
 	IsOptional,
+	IsString,
 	IsUUID,
 	Max,
-	Min
+	MaxLength,
+	Min,
+	ValidateIf
 } from 'class-validator'
 
 export class UpdateWorkingComponentTermDto {
@@ -144,4 +147,37 @@ export class UpdateWorkingComponentTermDto {
 	@Min(1)
 	@Max(4)
 	attestationCommitteeSize?: number
+
+	// ── Відхилення РНП від навчального плану (null — як у плані) ────────────
+
+	@ApiPropertyOptional({
+		description:
+			'Кредити ЄКТС у цьому семестрі за РНП. null — як у навчальному плані.',
+		example: 4
+	})
+	@IsOptional()
+	@ValidateIf((o: UpdateWorkingComponentTermDto) => o.ects !== null)
+	@IsNumber({ maxDecimalPlaces: 2 })
+	@Min(0)
+	@Max(99.99)
+	ects?: number | null
+
+	@ApiPropertyOptional({
+		description: 'Форма контролю за РНП. null — як у навчальному плані.',
+		enum: TermControlForm
+	})
+	@IsOptional()
+	@ValidateIf((o: UpdateWorkingComponentTermDto) => o.controlForm !== null)
+	@IsEnum(TermControlForm)
+	controlForm?: TermControlForm | null
+
+	@ApiPropertyOptional({
+		description:
+			'Назва дисципліни за РНП, напр. «Основи національного спротиву». null — як у плані.'
+	})
+	@IsOptional()
+	@ValidateIf((o: UpdateWorkingComponentTermDto) => o.displayName !== null)
+	@IsString()
+	@MaxLength(300)
+	displayName?: string | null
 }

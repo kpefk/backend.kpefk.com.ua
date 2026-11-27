@@ -15,6 +15,10 @@ import {
 	WidthType
 } from 'docx'
 
+import {
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -83,7 +87,10 @@ export class JournalService {
 		const term =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
 				where: { id: componentTermId },
-				select: { component: { select: { name: true } } }
+				select: {
+					component: { select: { name: true } },
+					workingTerms: WORKING_OVERRIDES_ARGS
+				}
 			})
 
 		const group = await this.prisma.group.findUniqueOrThrow({
@@ -192,7 +199,10 @@ export class JournalService {
 			: ''
 
 		return {
-			subjectName: term.component.name,
+			subjectName: effectiveSubjectName(
+				term.component.name,
+				term.workingTerms
+			),
 			groupName: group.name,
 			teacherName,
 			columns,

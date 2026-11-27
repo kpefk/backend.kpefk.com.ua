@@ -8,6 +8,7 @@ import {
 	Param,
 	Patch,
 	Post,
+	Put,
 	Query,
 	Req
 } from '@nestjs/common'
@@ -26,7 +27,10 @@ import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
 import { DiplomaSupervisionService } from './diploma-supervision.service'
-import { AssignDiplomaSupervisionDto } from './dto/diploma-supervision.dto'
+import {
+	AssignDiplomaSupervisionDto,
+	UpsertDiplomaQuotaDto
+} from './dto/diploma-supervision.dto'
 import {
 	ConfirmSubjectAssignmentsDto,
 	RevokeSubjectAssignmentsDto,
@@ -138,8 +142,8 @@ export class TeacherLoadController {
 		summary: 'Згенерувати DRAFT subject assignments',
 		description:
 			'Автоматично створює DRAFT записи з бюджету годин робочого плану. ' +
-			'LECTURE → stream subject (groupId=null). ' +
-			'PRACTICE/LAB/SEMINAR/CONSULTATION/SPRS → окремий subject на кожну активну групу. ' +
+			'LECTURE + SEMINAR/CONSULTATION/SPRS + потокові PRACTICE/LAB → один спільний stream subject (groupId=null). ' +
+			'PRACTICE/LAB у режимі PER_GROUP → окремий subject на кожну активну групу. ' +
 			'Призначення викладачів з попередніх DRAFT зберігаються. ' +
 			'CONFIRMED-записи не чіпаються.'
 	})
@@ -366,5 +370,52 @@ export class TeacherLoadController {
 	@HttpCode(HttpStatus.OK)
 	public unassignDiplomaSupervision(@Param('id') id: string) {
 		return this.diplomaSupervisionService.unassign(id)
+	}
+
+	// ── Diploma supervision quotas (заздалегідь, до реального розподілу в березні) ──
+
+	@ApiOperation({
+		summary: 'Квоти керівництва дипломними роботами на рік',
+		description:
+			'Повертає всі квоти (`DiplomaSupervisionQuota`), встановлені на заданий ' +
+			'навчальний рік, разом із фактичною кількістю вже призначених робіт.'
+	})
+	@ApiQuery({ name: 'academicYear', required: true, example: '2024-2025' })
+	@ApiResponse({ status: 200, description: 'DiplomaQuotaRowDto[]' })
+	@Get('diploma-quota')
+	@HttpCode(HttpStatus.OK)
+	public listDiplomaQuotas(@Query('academicYear') academicYear: string) {
+		return this.diplomaSupervisionService.listQuotas(academicYear)
+	}
+
+	@ApiOperation({
+		summary: 'Встановити/оновити квоту керівництва дипломними роботами',
+		description:
+			'Квота — на рівні (викладач × навчальний рік), незалежно від робочого ' +
+			'плану. Жорстко обмежує нові призначення ролі SUPERVISOR в березні ' +
+			'(DiplomaSupervisionService.assign()) і враховується в hard-block ' +
+			'720×ставка при підтвердженні наказу.'
+	})
+	@ApiResponse({ status: 200, description: 'DiplomaQuotaRowDto' })
+	@Put('diploma-quota')
+	@HttpCode(HttpStatus.OK)
+	public upsertDiplomaQuota(
+		@Body() dto: UpsertDiplomaQuotaDto,
+		@Authorized('id') userId: string
+	) {
+		return this.diplomaSupervisionService.upsertQuota(dto, userId)
+	}
+
+	@ApiOperation({
+		summary: 'Видалити квоту керівництва дипломними роботами',
+		description:
+			'Повертає викладача до орієнтовного нормативу (NORM_MAX_DIPLOMA_WORKS_PER_TEACHER) без hard-block.'
+	})
+	@ApiParam({ name: 'id', description: 'UUID квоти' })
+	@ApiResponse({ status: 200, description: 'OK' })
+	@Delete('diploma-quota/:id')
+	@HttpCode(HttpStatus.OK)
+	public deleteDiplomaQuota(@Param('id') id: string) {
+		return this.diplomaSupervisionService.deleteQuota(id)
 	}
 }

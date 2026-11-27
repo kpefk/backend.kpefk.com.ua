@@ -1,0 +1,4 @@
+# Shell-скрипти виконуються в Linux-контейнерах: CRLF ламає shebang
+# (`/bin/sh^M: not found`) при локальній збірці з Windows (core.autocrlf=true).
+*.sh text eol=lf
+Dockerfile text eol=lf

@@ -87,6 +87,25 @@ function parseSpecialtyCode(specialityName: string | null): string | null {
 		: null
 }
 
+/** UTF-8 BOM, яким ЄДЕБО/Windows-редактори можуть починати файл. */
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
+
+/**
+ * Чи схожий вміст на XML: після необов'язкового BOM і пробільних символів
+ * перший байт — `<`. Відсікає бінарні файли (xlsx, pdf, zip тощо), не
+ * розбираючи їх. Повна валідність перевіряється самим парсером.
+ */
+export function looksLikeXml(buffer: Buffer): boolean {
+	let i = buffer.subarray(0, UTF8_BOM.length).equals(UTF8_BOM)
+		? UTF8_BOM.length
+		: 0
+	// Пробільні символи XML: пробіл, табуляція, LF, CR.
+	while (i < buffer.length && [0x20, 0x09, 0x0a, 0x0d].includes(buffer[i])) {
+		i++
+	}
+	return buffer[i] === 0x3c
+}
+
 export function parseDiplomaXml(buffer: Buffer): ParsedDiplomaOrder[] {
 	const parser = new XMLParser({
 		ignoreAttributes: true,

@@ -7,5 +7,10 @@ declare module 'express-session' {
 	 */
 	interface SessionData {
 		userId?: string
+		/**
+		 * OAuth `state`, виданий на /auth/oauth/connect і одноразово перевірений
+		 * на callback (захист від login CSRF).
+		 */
+		oauthState?: string
 	}
 }

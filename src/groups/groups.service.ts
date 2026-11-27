@@ -1,13 +1,19 @@
 import {
 	BadRequestException,
 	Injectable,
+	Logger,
 	NotFoundException
 } from '@nestjs/common'
 import { GroupChangeReason } from '@prisma/client'
 
+import { GoogleWorkspaceService } from '@/libs/google-workspace/google-workspace.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { AssignCuratorDto } from './dto/assign-curator.dto'
+import {
+	restoreSuffixFromKnownGroups,
+	restoreSuffixFromPreviousGroup
+} from './group-name'
 
 // ── Типи ─────────────────────────────────────────────────────────
 
@@ -17,6 +23,7 @@ export interface StudentSyncSnapshot {
 	educationId: number
 	groupName: string | null
 	groupId: string | null
+	corporateEmail: string | null
 }
 
 /** Запис для розрахунку евристики зміни групи */
@@ -96,7 +103,12 @@ async function buildGroupMeta(
 
 @Injectable()
 export class GroupsService {
-	public constructor(private readonly prisma: PrismaService) {}
+	private readonly logger = new Logger(GroupsService.name)
+
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly workspace: GoogleWorkspaceService
+	) {}
 
 	// ── Публічні методи читання ───────────────────────────────────
 
@@ -240,12 +252,14 @@ export class GroupsService {
 	 * Синхронізує групи та відстежує переміщення студентів між ними.
 	 *
 	 * Алгоритм:
+	 * 0. Приводить groupName до канонічної назви (відновлює пропущений суфікс Д/З)
 	 * 1. Збирає унікальні groupName зі snapshot
 	 * 2. Upsert груп (update: {} — curatorId не перезаписується)
 	 * 3. Для кожного студента, у якого groupName змінився:
 	 *    a. Визначає reason через евристику
 	 *    b. Оновлює student.groupId
 	 *    c. Створює запис StudentGroupHistory
+	 *    d. Переводить акаунт Workspace у OU нової групи
 	 *
 	 * @param students — знімок студентів після upsert у EdboSyncService
 	 * @returns Статистика: кількість нових груп та переміщень
@@ -257,14 +271,22 @@ export class GroupsService {
 		archived: number
 		reactivated: number
 	}> {
+		// ── 0. Канонічні назви груп ───────────────────────────────────
+		const existingGroups = await this.prisma.group.findMany({
+			select: { id: true, name: true }
+		})
+		const nameByGroupId = new Map(
+			existingGroups.map(g => [g.id, g.name] as const)
+		)
+
+		const canonicalByStudent = await this.canonicalizeGroupNames(
+			students,
+			nameByGroupId,
+			new Set(existingGroups.map(g => g.name))
+		)
+
 		// ── 1. Upsert груп ────────────────────────────────────────────
-		const uniqueNames = [
-			...new Set(
-				students
-					.map(s => s.groupName)
-					.filter((n): n is string => n !== null && n.trim() !== '')
-			)
-		]
+		const uniqueNames = [...new Set(canonicalByStudent.values())]
 
 		let created = 0
 		const groupByName = new Map<string, string>() // name → id
@@ -283,29 +305,22 @@ export class GroupsService {
 		const changedStudents: ChangedStudentEntry[] = []
 
 		for (const student of students) {
-			if (!student.groupName) continue
+			const canonicalName = canonicalByStudent.get(student.id)
+			if (!canonicalName) continue
 
-			const newGroupId = groupByName.get(student.groupName)
+			const newGroupId = groupByName.get(canonicalName)
 			if (!newGroupId) continue
 
 			// Якщо groupId вже збігається — нічого не змінилось
 			if (student.groupId === newGroupId) continue
 
-			// Знаходимо назву старої групи (для евристики)
-			let fromGroupName: string | null = null
-			if (student.groupId) {
-				const oldGroup = await this.prisma.group.findUnique({
-					where: { id: student.groupId },
-					select: { name: true }
-				})
-				fromGroupName = oldGroup?.name ?? null
-			}
-
 			changedStudents.push({
 				id: student.id,
 				fromGroupId: student.groupId,
-				fromGroupName,
-				toGroupName: student.groupName
+				fromGroupName: student.groupId
+					? (nameByGroupId.get(student.groupId) ?? null)
+					: null,
+				toGroupName: canonicalName
 			})
 		}
 
@@ -333,6 +348,9 @@ export class GroupsService {
 
 		// ── 4. Оновлюємо studentId та записуємо history ───────────────
 		let moves = 0
+		const emailByStudent = new Map(
+			students.map(s => [s.id, s.corporateEmail] as const)
+		)
 
 		for (const entry of changedStudents) {
 			const toGroupId = groupByName.get(entry.toGroupName)
@@ -355,11 +373,97 @@ export class GroupsService {
 				}
 			})
 
+			// OU в Workspace має відповідати поточній групі. Помилка Admin API
+			// не валить sync — акаунт лишається в попередньому OU.
+			const email = emailByStudent.get(entry.id)
+			if (email) {
+				await this.workspace.moveAccountToGroupOrgUnit(
+					email,
+					entry.toGroupName
+				)
+			}
+
 			moves++
 		}
 
 		const archival = await this.syncGroupArchival(new Date())
 		return { created, total: uniqueNames.length, moves, ...archival }
+	}
+
+	// ── Канонізація назв груп ─────────────────────────────────────
+
+	/**
+	 * Будує Map<studentId, канонічна назва групи> і приводить `student.groupName`
+	 * у БД до цієї назви.
+	 *
+	 * Відновлення пропущеного суфікса йде у дві фази, щоб результат не залежав
+	 * від порядку студентів у знімку: спершу для всіх пробуємо стару групу студента
+	 * (надійне джерело), і аж потім — для решти — шукаємо збіг серед назв,
+	 * відомих після першої фази.
+	 *
+	 * `groupName` переписується навмисно: `buildGroupMeta`, журнал і розклад
+	 * шукають студентів саме за цим рядком, тож розбіжність з `Group.name`
+	 * зробила б групу порожньою для решти системи.
+	 */
+	private async canonicalizeGroupNames(
+		students: StudentSyncSnapshot[],
+		nameByGroupId: ReadonlyMap<string, string>,
+		existingNames: ReadonlySet<string>
+	): Promise<Map<string, string>> {
+		const rawByStudent = new Map<string, string>()
+		const canonicalByStudent = new Map<string, string>()
+
+		for (const student of students) {
+			const raw = student.groupName?.trim()
+			if (!raw) continue
+
+			rawByStudent.set(student.id, raw)
+			canonicalByStudent.set(
+				student.id,
+				restoreSuffixFromPreviousGroup(
+					raw,
+					student.groupId
+						? (nameByGroupId.get(student.groupId) ?? null)
+						: null
+				)
+			)
+		}
+
+		const knownNames = new Set([
+			...existingNames,
+			...canonicalByStudent.values()
+		])
+
+		for (const [studentId, raw] of rawByStudent) {
+			if (canonicalByStudent.get(studentId) !== raw) continue // вже відновлено зі старої групи
+			canonicalByStudent.set(
+				studentId,
+				restoreSuffixFromKnownGroups(raw, knownNames)
+			)
+		}
+
+		// Групуємо по канонічній назві, щоб не робити update на кожного студента окремо
+		const idsByCanonical = new Map<string, string[]>()
+		for (const [studentId, raw] of rawByStudent) {
+			const canonical = canonicalByStudent.get(studentId)
+			if (canonical === undefined || canonical === raw) continue
+
+			const ids = idsByCanonical.get(canonical)
+			if (ids) ids.push(studentId)
+			else idsByCanonical.set(canonical, [studentId])
+		}
+
+		for (const [canonical, ids] of idsByCanonical) {
+			await this.prisma.student.updateMany({
+				where: { id: { in: ids } },
+				data: { groupName: canonical }
+			})
+			this.logger.log(
+				`Restored group name suffix for ${ids.length} student(s): → ${canonical}`
+			)
+		}
+
+		return canonicalByStudent
 	}
 
 	// ── Архівація груп ────────────────────────────────────────────

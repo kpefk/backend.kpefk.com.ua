@@ -11,9 +11,10 @@ import './src/config/environment'
 
 export default defineConfig({
 	schema: 'prisma/schema.prisma',
+	// Seed-скрипта немає свідомо: довідники надходять із ЄДЕБО-sync та
+	// імпортів у застосунку, першого адміністратора створює /setup.
 	migrations: {
-		path: 'prisma/migrations',
-		seed: 'bun ./prisma/seed.ts'
+		path: 'prisma/migrations'
 	},
 	datasource: {
 		url: process.env['POSTGRES_URI']

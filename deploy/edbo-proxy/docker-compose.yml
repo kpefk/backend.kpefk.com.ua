@@ -1,0 +1,59 @@
+# ЄДЕБО Proxy захисту (СЦ-2) — PRODUCTION, Dokploy → Docker Compose.
+#
+# Dokploy: Compose Type = Docker Compose, Repository = backend.kpefk.com.ua,
+# Compose Path = ./deploy/edbo-proxy/docker-compose.yml. Повна інструкція —
+# README.md поруч і DEPLOYMENT.md у корені репозиторію.
+#
+# ⚠️ ОДИН ЕКЗЕМПЛЯР. Ключ Key-6.dat і SCPSerialNumber видаються під конкретну
+# інсталяцію. Два контейнери з тим самим ключем — два підключення до ЄДЕБО з
+# однієї реєстрації. `docker compose up` перестворює контейнер за схемою
+# «зупинити → підняти», тож replicas/rolling тут не використовуються.
+# Auto Deploy для цього Compose в Dokploy вимикаємо: оновлення — лише вручну.
+#
+# Секрети й пропрієтарний дистрибутив НЕ в репозиторії. Вони лежать на хості
+# Dokploy у каталозі ${EDBO_PROXY_DIR} (задається у вкладці Environment):
+#
+#   ${EDBO_PROXY_DIR}/sc2pi.tar          дистрибутив ІІТ (32-bit)
+#   ${EDBO_PROXY_DIR}/key/Key-6.dat      особистий ключ КЕП закладу
+#   ${EDBO_PROXY_DIR}/certkey/*.cer      кореневі + шлюзу + закладу
+#   ${EDBO_PROXY_DIR}/config/scp.ini     KMInternalPassword, KMInternalDevice=0
+#
+# Права: каталог 0700, файли 0600, власник root (контейнер читає як root).
+
+services:
+    edbo-proxy:
+        build:
+            context: .
+            dockerfile: Dockerfile
+            # Обов'язково: бінарник 32-бітний.
+            platforms:
+                - linux/386
+        restart: unless-stopped
+
+        # Порти на хост НЕ публікуються: бекенд звертається до проксі через
+        # спільну мережу dokploy-network за іменем сервісу:
+        #   EDBO_BASE_URL=http://edbo-proxy:8080/data/EDEBOWebApi
+        # Тунель у бойовий ЄДЕБО не має бути досяжним ззовні.
+        expose:
+            - '8080'
+
+        volumes:
+            - ${EDBO_PROXY_DIR:?EDBO_PROXY_DIR не задано}/sc2pi.tar:/opt/sc2pi/sc2pi.tar:ro
+            # Ключ — у КОРІНЬ файлової системи: звідти його читає km.fs.so.
+            - ${EDBO_PROXY_DIR}/key/Key-6.dat:/Key-6.dat:ro
+            - ${EDBO_PROXY_DIR}/certkey:/home/proxy/certkey:ro
+            - ${EDBO_PROXY_DIR}/config/scp.ini:/home/proxy/scp.ini:ro
+
+        networks:
+            - dokploy-network
+
+        logging:
+            driver: json-file
+            options:
+                max-size: '10m'
+                max-file: '3'
+
+networks:
+    # Спільна мережа Dokploy, у якій живе й backend-застосунок.
+    dokploy-network:
+        external: true

@@ -8,9 +8,9 @@ datasource db {
 
 /// Метод двофакторної автентифікації
 enum TwoFactorMethod {
-  NONE  // 2FA вимкнена
+  NONE // 2FA вимкнена
   EMAIL // Код на email
-  TOTP  // Google Authenticator / Authy (TOTP RFC 6238)
+  TOTP // Google Authenticator / Authy (TOTP RFC 6238)
 }
 
 /// Model for user authorization in the My KPEFK system
@@ -21,33 +21,35 @@ model User {
   password String
   role     UserRole @default(STUDENT)
 
-  isTwoFactorEnabled Boolean          @default(false)  @map("is_two_factor_enabled")
-  twoFactorMethod    TwoFactorMethod  @default(NONE)   @map("two_factor_method")
-  totpSecret         String?                           @map("totp_secret")       // AES-256 encrypted base32 secret
-  totpVerifiedAt     DateTime?                         @map("totp_verified_at")  // null until first TOTP confirmed
+  isTwoFactorEnabled Boolean         @default(false) @map("is_two_factor_enabled")
+  twoFactorMethod    TwoFactorMethod @default(NONE) @map("two_factor_method")
+  totpSecret         String?         @map("totp_secret") // AES-256 encrypted base32 secret
+  totpVerifiedAt     DateTime?       @map("totp_verified_at") // null until first TOTP confirmed
 
   isFirstLogin Boolean @default(true) @map("is_first_login")
   isActive     Boolean @default(true) @map("is_active")
 
-  tokens                  Token[]
-  student                 Student?
-  teacher                 Teacher?
-  assignedSubjectAssignments TeacherLoadSubjectAssignment[] @relation("SubjectAssignedBy")
-  signedSubjectAssignments   TeacherLoadSubjectAssignment[] @relation("SubjectSignedByDirector")
-  electiveSelectionsConfirmed StudentElectiveSelection[]    @relation("ElectiveSelectionConfirmedBy")
-  parentInfoUpdates       ParentInfo[]
-  auditLogs               AuditLog[]
-  recordedLessonSessions  LessonSession[]               @relation("LessonSessionRecordedBy")
-  recordedSemesterGrades  SemesterGrade[]               @relation("SemesterGradeRecordedBy")
-  assignedDiplomaSupervisions DiplomaSupervisionAssignment[]
-  createdSurveys          Survey[]                      @relation("SurveyCreatedBy")
-  updatedRatingBonuses    StudentRatingBonus[]          @relation("RatingBonusUpdatedBy")
-  recordedAttestations    TeacherAttestation[]          @relation("AttestationRecordedBy")
-  decidedCreditRecognitions CreditRecognition[]         @relation("CreditRecognitionDecidedBy")
-  decidedAcademicMobilities AcademicMobility[]          @relation("AcademicMobilityDecidedBy")
+  tokens                          Token[]
+  student                         Student?
+  teacher                         Teacher?
+  assignedSubjectAssignments      TeacherLoadSubjectAssignment[] @relation("SubjectAssignedBy")
+  signedSubjectAssignments        TeacherLoadSubjectAssignment[] @relation("SubjectSignedByDirector")
+  electiveSelectionsConfirmed     StudentElectiveSelection[]     @relation("ElectiveSelectionConfirmedBy")
+  parentInfoUpdates               ParentInfo[]
+  auditLogs                       AuditLog[]
+  recordedLessonSessions          LessonSession[]                @relation("LessonSessionRecordedBy")
+  recordedSemesterGrades          SemesterGrade[]                @relation("SemesterGradeRecordedBy")
+  assignedDiplomaSupervisions     DiplomaSupervisionAssignment[]
+  createdDiplomaSupervisionQuotas DiplomaSupervisionQuota[]
+  createdDiplomaReviewLoads       DiplomaReviewLoad[]
+  createdSurveys                  Survey[]                       @relation("SurveyCreatedBy")
+  updatedRatingBonuses            StudentRatingBonus[]           @relation("RatingBonusUpdatedBy")
+  recordedAttestations            TeacherAttestation[]           @relation("AttestationRecordedBy")
+  decidedCreditRecognitions       CreditRecognition[]            @relation("CreditRecognitionDecidedBy")
+  decidedAcademicMobilities       AcademicMobility[]             @relation("AcademicMobilityDecidedBy")
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("users")
 }
@@ -73,20 +75,20 @@ model Token {
 
 /// List of user roles in the My KPEFK system
 enum UserRole {
-  STUDENT             // Студент
-  TEACHER             // Викладач
+  STUDENT // Студент
+  TEACHER // Викладач
   SCHEDULE_DISPATCHER // Диспетчер розкладу
-  HEAD_OF_DEPARTMENT  // Завідувач відділення
-  DEPUTY_DIRECTOR     // Заступник директора
-  DIRECTOR            // Директор
-  ADMINISTRATOR       // Адміністратор
+  HEAD_OF_DEPARTMENT // Завідувач відділення
+  DEPUTY_DIRECTOR // Заступник директора
+  DIRECTOR // Директор
+  ADMINISTRATOR // Адміністратор
 }
 
 /// Model for token types
 enum TokenType {
-  TWO_FACTOR     // Two-factor authentication
+  TWO_FACTOR // Two-factor authentication
   PASSWORD_RESET // Password reset
-  EMAIL_CHANGE   // Email change confirmation
+  EMAIL_CHANGE // Email change confirmation
 }
 
 /// Стан інкрементальної синхронізації з ЄДЕБО.
@@ -94,19 +96,19 @@ enum TokenType {
 /// Ключі: students_last_sync_at, staff_last_sync_at
 model SyncState {
   key       String   @id
-  value     String   // ISO 8601 рядок дати
+  value     String // ISO 8601 рядок дати
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("sync_state")
 }
 
 /// Причина зміни групи студента
 enum GroupChangeReason {
-  EDEBO_SYNC       // Зміна виявлена при синхронізації, тип невизначений
+  EDEBO_SYNC // Зміна виявлена при синхронізації, тип невизначений
   COURSE_PROMOTION // Масове переведення на наступний курс
-  TRANSFER         // Переведення одного студента в іншу групу
-  MANUAL           // Ручне коригування адміністратором
+  TRANSFER // Переведення одного студента в іншу групу
+  MANUAL // Ручне коригування адміністратором
 }
 
 /// Model for detailed student information
@@ -117,44 +119,44 @@ model Student {
   userId String? @unique @map("user_id")
 
   universityId Int @map("university_id") // Код закладу в ЄДЕБО
-  personId     Int @map("person_id")     // Код картки фіз. особи в ЄДЕБО
-  educationId  Int @map("education_id")  // Код картки навчання в ЄДЕБО
+  personId     Int @map("person_id") // Код картки фіз. особи в ЄДЕБО
+  educationId  Int @map("education_id") // Код картки навчання в ЄДЕБО
 
   // Код особи (рядковий)
   personCodeU String @map("person_code_u")
 
   // Актуальний запис історії навчання
-  educationHistoryActualId Int      @map("education_history_actual_id")
+  educationHistoryActualId Int       @map("education_history_actual_id")
   dateBegin                DateTime? @map("date_begin")
   dateEnd                  DateTime? @map("date_end")
-  historyTypeId            Int      @map("history_type_id")
+  historyTypeId            Int       @map("history_type_id")
 
   // Персональні дані
-  personFIO     String   @map("person_fio")      // ПІБ
-  personNameEn  String?  @map("person_name_en")  // ПІБ транслітерацією (з ЄДЕБО)
-  birthday      DateTime?                         // Дата народження
-  personSexName String?  @map("person_sex_name")  // Стать
+  personFIO     String    @map("person_fio") // ПІБ
+  personNameEn  String?   @map("person_name_en") // ПІБ транслітерацією (з ЄДЕБО)
+  birthday      DateTime? // Дата народження
+  personSexName String?   @map("person_sex_name") // Стать
 
   // Навчання
-  licenseYear          Int?      @map("license_year")           // Рік ліцензійних обсягів
-  educationDateBegin   DateTime? @map("education_date_begin")   // Початок навчання
-  educationDateEnd     DateTime? @map("education_date_end")     // Закінчення навчання
-  facultyName          String?   @map("faculty_name")           // Структурний підрозділ
-  qualificationGroupId Int?      @map("qualification_group_id") // Освітній ступінь (Id)
-  qualificationGroupName String? @map("qualification_group_name") // Освітній ступінь (назва)
-  educationFormId      Int?      @map("education_form_id")      // Форма навчання (Id)
-  educationFormName    String?   @map("education_form_name")    // Форма навчання (назва)
-  personEducationPaymentTypeName String? @map("person_education_payment_type_name") // Джерело фінансування (державна/контракт)
-  isDualForm           Boolean?  @map("is_dual_form")           // Дуальна форма навчання
-  isSecondHigher       Boolean?  @map("is_second_higher")       // Здобуття за іншою спеціальністю
-  isShortTerm          Boolean?  @map("is_short_term")          // Скорочений термін
-  fullSpecialityName   String?   @map("full_speciality_name")   // Спеціальність
-  universityStudyProgramId Int?  @map("university_study_program_id") // Освітня програма (Id)
-  studyProgramName     String?   @map("study_program_name")    // Освітня програма (назва)
-  professionInfo       String?   @map("profession_info")        // Кваліфікація
-  courseId             Int?      @map("course_id")              // Курс (Id)
-  courseName           String?   @map("course_name")            // Курс (назва)
-  groupName            String?   @map("group_name")             // Назва групи (з ЄДЕБО, для порівняння)
+  licenseYear                    Int?      @map("license_year") // Рік ліцензійних обсягів
+  educationDateBegin             DateTime? @map("education_date_begin") // Початок навчання
+  educationDateEnd               DateTime? @map("education_date_end") // Закінчення навчання
+  facultyName                    String?   @map("faculty_name") // Структурний підрозділ
+  qualificationGroupId           Int?      @map("qualification_group_id") // Освітній ступінь (Id)
+  qualificationGroupName         String?   @map("qualification_group_name") // Освітній ступінь (назва)
+  educationFormId                Int?      @map("education_form_id") // Форма навчання (Id)
+  educationFormName              String?   @map("education_form_name") // Форма навчання (назва)
+  personEducationPaymentTypeName String?   @map("person_education_payment_type_name") // Джерело фінансування (державна/контракт)
+  isDualForm                     Boolean?  @map("is_dual_form") // Дуальна форма навчання
+  isSecondHigher                 Boolean?  @map("is_second_higher") // Здобуття за іншою спеціальністю
+  isShortTerm                    Boolean?  @map("is_short_term") // Скорочений термін
+  fullSpecialityName             String?   @map("full_speciality_name") // Спеціальність
+  universityStudyProgramId       Int?      @map("university_study_program_id") // Освітня програма (Id)
+  studyProgramName               String?   @map("study_program_name") // Освітня програма (назва)
+  professionInfo                 String?   @map("profession_info") // Кваліфікація
+  courseId                       Int?      @map("course_id") // Курс (Id)
+  courseName                     String?   @map("course_name") // Курс (назва)
+  groupName                      String?   @map("group_name") // Назва групи (з ЄДЕБО, для порівняння)
 
   // FK на Group — встановлюється після syncFromStudents
   groupId String? @map("group_id")
@@ -162,27 +164,27 @@ model Student {
 
   // Відрахування / академвідпустка
   expelEducationTypeName String? @map("expel_education_type_name") // Причина відрахування
-  academicLeaveTypeName  String? @map("academic_leave_type_name")  // Підстава академвідпустки
+  academicLeaveTypeName  String? @map("academic_leave_type_name") // Підстава академвідпустки
 
   // Іноземці
-  foreignTypeId   Int?    @map("foreign_type_id")   // Категорія іноземців (Id)
+  foreignTypeId   Int?    @map("foreign_type_id") // Категорія іноземців (Id)
   foreignTypeName String? @map("foreign_type_name") // Категорія іноземців (назва)
 
   // Переведення на бюджет
-  budgetTransferCategoryId   Int?    @map("budget_transfer_category_id")   // Категорія (Id)
+  budgetTransferCategoryId   Int?    @map("budget_transfer_category_id") // Категорія (Id)
   budgetTransferCategoryName String? @map("budget_transfer_category_name") // Категорія (назва)
 
   // Аспірантура
   isForPhdRenewal Boolean? @map("is_for_phd_renewal")
 
   // Документи для реєстрації та верифікації
-  rnokpp                     String? @map("rnokpp")                       // РНОКПП/ІПН
-  passportDocumentSeries     String? @map("passport_document_series")     // Серія паспорта/студентського квитка
-  passportDocumentNumbers    String? @map("passport_document_numbers")    // Номер паспорта/студентського квитка
-  studentTicketSeries        String? @map("student_ticket_series")        // Серія студентського квитка
-  studentTicketNumbers       String? @map("student_ticket_numbers")       // Номер студентського квитка
-  passportSeries             String? @map("passport_series")              // Серія паспорта
-  passportNumbers            String? @map("passport_numbers")             // Номер паспорта
+  rnokpp                  String? @map("rnokpp") // РНОКПП/ІПН
+  passportDocumentSeries  String? @map("passport_document_series") // Серія паспорта/студентського квитка
+  passportDocumentNumbers String? @map("passport_document_numbers") // Номер паспорта/студентського квитка
+  studentTicketSeries     String? @map("student_ticket_series") // Серія студентського квитка
+  studentTicketNumbers    String? @map("student_ticket_numbers") // Номер студентського квитка
+  passportSeries          String? @map("passport_series") // Серія паспорта
+  passportNumbers         String? @map("passport_numbers") // Номер паспорта
 
   // Корпоративна пошта Google Workspace
   corporateEmail String? @unique @map("corporate_email") // Згенерована корпоративна пошта
@@ -236,6 +238,10 @@ model Group {
   /// Група в архіві (усі студенти завершили навчання / відраховані). При архівації куратор відкріплюється.
   archivedAt DateTime? @map("archived_at")
 
+  /// Зміна навчання: 1 (ранкова) або 2 (післяобідня). Стала характеристика групи,
+  /// визначає розклад дзвінків (Фаза 6). Ручний атрибут — ЄДЕБО-sync його не чіпає.
+  shift Int @default(1)
+
   students    Student[]
   historyFrom StudentGroupHistory[] @relation("FromGroup")
   historyTo   StudentGroupHistory[] @relation("ToGroup")
@@ -250,7 +256,7 @@ model Group {
   surveyTargets                SurveyTargetGroup[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("groups")
 }
@@ -285,18 +291,18 @@ model Teacher {
   staffId  Int @unique @map("staff_id") // Код картки працівника в ЄДЕБО
 
   // Персональні дані
-  lastName      String   @map("last_name")       // Прізвище
-  firstName     String   @map("first_name")      // Власне ім'я
-  middleName    String?  @map("middle_name")     // По батькові
-  birthday      DateTime?                         // Дата народження
-  countryName   String?  @map("country_name")    // Громадянство
-  personSexName String?  @map("person_sex_name") // Стать
+  lastName      String    @map("last_name") // Прізвище
+  firstName     String    @map("first_name") // Власне ім'я
+  middleName    String?   @map("middle_name") // По батькові
+  birthday      DateTime? // Дата народження
+  countryName   String?   @map("country_name") // Громадянство
+  personSexName String?   @map("person_sex_name") // Стать
 
   // Посада та зайнятість
-  isActive              Boolean @default(true) @map("is_active")        // Працює (так/ні)
-  positionName          String? @map("position_name")                   // Посада
-  positionPluralityName String? @map("position_plurality_name")         // Трудовий статус
-  positionPlace         String? @map("position_place")                  // Місце основної роботи
+  isActive              Boolean @default(true) @map("is_active") // Працює (так/ні)
+  positionName          String? @map("position_name") // Посада
+  positionPluralityName String? @map("position_plurality_name") // Трудовий статус
+  positionPlace         String? @map("position_place") // Місце основної роботи
 
   // Факультет
   universityFacultyId        Int?    @map("university_faculty_id")
@@ -312,9 +318,9 @@ model Teacher {
   profession    String? // Професія
   rang          String? // Розряд
   dignityIdsStr String? @map("dignity_ids_str") // Педагогічні звання (Id через кому)
-  dignityNames  String? @map("dignity_names")   // Педагогічні звання (назви)
-  skillId       Int?    @map("skill_id")         // Кваліфікаційна категорія (Id)
-  skillName     String? @map("skill_name")       // Кваліфікаційна категорія (назва)
+  dignityNames  String? @map("dignity_names") // Педагогічні звання (назви)
+  skillId       Int?    @map("skill_id") // Кваліфікаційна категорія (Id)
+  skillName     String? @map("skill_name") // Кваліфікаційна категорія (назва)
 
   // Стаж
   stageTypeId   Int?      @map("stage_type_id")
@@ -338,24 +344,26 @@ model Teacher {
   /// Пропорційно визначає ліміт навчального навантаження: 720 × rate год/рік.
   rate Decimal @default(1.0) @db.Decimal(3, 2)
 
-  classrooms                 Classroom[]
-  group                      Group?
-  workingComponentTerms      WorkingCurriculumComponentTerm[]
-  primarySubjectAssignments  TeacherLoadSubjectAssignment[]    @relation("SubjectPrimaryTeacher")
-  lessonOverrideAssignments  TeacherLoadLessonAssignment[]     @relation("LessonOverrideTeacher")
+  classrooms                    Classroom[]
+  group                         Group?
+  workingComponentTerms         WorkingCurriculumComponentTerm[]
+  primarySubjectAssignments     TeacherLoadSubjectAssignment[]   @relation("SubjectPrimaryTeacher")
+  lessonOverrideAssignments     TeacherLoadLessonAssignment[]    @relation("LessonOverrideTeacher")
   diplomaSupervisionAssignments DiplomaSupervisionAssignment[]
-  qualificationUpgrades      TeacherQualificationUpgrade[]
-  attestations               TeacherAttestation[]
-  scheduleEntries            ScheduleEntry[]
-  substitutionReplacements   ScheduleSubstitution[]            @relation("SubstitutionTeacher")
-  lessonSessions             LessonSession[]
+  diplomaSupervisionQuotas      DiplomaSupervisionQuota[]
+  diplomaReviewLoads            DiplomaReviewLoad[]
+  qualificationUpgrades         TeacherQualificationUpgrade[]
+  attestations                  TeacherAttestation[]
+  scheduleEntries               ScheduleEntry[]
+  substitutionReplacements      ScheduleSubstitution[]           @relation("SubstitutionTeacher")
+  lessonSessions                LessonSession[]
 
   @@map("teachers")
 }
 
 enum QualificationUpgradeSource {
   EDEBO_PARSED /// Авто-розпарсено з Teacher.coursesInfo (ЄДЕБО)
-  MANUAL       /// Введено вручну адміністратором
+  MANUAL /// Введено вручну адміністратором
 }
 
 /// Підвищення кваліфікації педагогічного працівника.
@@ -392,14 +400,14 @@ model TeacherQualificationUpgrade {
   certificateNumber String? @map("certificate_number")
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("teacher_qualification_upgrades")
 }
 
 /// Вид атестації педагогічного працівника (Ст. 50 №2145-VIII, Ст. 59 №2745-VIII).
 enum AttestationType {
-  REGULAR       /// Чергова (раз на 5 років)
+  REGULAR /// Чергова (раз на 5 років)
   EXTRAORDINARY /// Позачергова
 }
 
@@ -439,7 +447,7 @@ model TeacherAttestation {
   createdBy   User   @relation("AttestationRecordedBy", fields: [createdById], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([teacherId])
   @@index([nextAttestationDate])
@@ -452,12 +460,12 @@ model TeacherAttestation {
 
 /// Тип аудиторії — для перевірки відповідності виду заняття (ТЗ §3.7).
 enum ClassroomType {
-  LECTURE  // Лекційна
+  LECTURE // Лекційна
   PRACTICE // Для практичних/семінарів
-  LAB      // Лабораторна (спецаудиторія)
+  LAB // Лабораторна (спецаудиторія)
   COMPUTER // Комп'ютерний клас
-  SPORTS   // Спортивна зала
-  OTHER    // Інше / універсальна
+  SPORTS // Спортивна зала
+  OTHER // Інше / універсальна
 }
 
 model Classroom {
@@ -484,7 +492,7 @@ model Classroom {
   substitutionReplacements ScheduleSubstitution[] @relation("SubstitutionClassroom")
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("classrooms")
 }
@@ -499,125 +507,125 @@ model Classroom {
 enum EducationForm {
   FULL_TIME // Денна
   PART_TIME // Заочна
-  DUAL      // Дуальна
+  DUAL // Дуальна
 }
 
 /// Підстава для вступу (рівень базової освіти)
 enum AdmissionBasis {
-  AFTER_9TH_GRADE  // На основі 9 класів (базова середня освіта)
+  AFTER_9TH_GRADE // На основі 9 класів (базова середня освіта)
   AFTER_11TH_GRADE // На основі 11 класів (повна загальна середня освіта)
 }
 
 /// Тип розділу навчального плану
 enum CurriculumSectionType {
   // ── Профільна середня освіта ──────────────────────────────────────────────
-  SECONDARY_EDUCATION     // Загальна середня освіта (legacy / сумарний блок ЗСО)
-  BASIC_OPP               // Базові компоненти ОПП
-  ELECTIVE_OPP            // Вибірково-обов'язкові компоненти ОПП
-  OPTIONAL_COURSES        // Факультативні курси
+  SECONDARY_EDUCATION // Загальна середня освіта (legacy / сумарний блок ЗСО)
+  BASIC_OPP // Базові компоненти ОПП
+  ELECTIVE_OPP // Вибірково-обов'язкові компоненти ОПП
+  OPTIONAL_COURSES // Факультативні курси
 
   // ── Фахова підготовка ─────────────────────────────────────────────────────
-  GENERAL_COMPETENCY      // Загальні компетентності
+  GENERAL_COMPETENCY // Загальні компетентності
   PROFESSIONAL_COMPETENCY // Фахові компетентності
-  ELECTIVE                // Вибіркова частина (ВК)
-  PRACTICE                // Практична підготовка
-  ATTESTATION             // Атестація здобувачів ФПО
-  CFP                     // Цикл фахової підготовки (ЦФП)
+  ELECTIVE // Вибіркова частина (ВК)
+  PRACTICE // Практична підготовка
+  ATTESTATION // Атестація здобувачів ФПО
+  CFP // Цикл фахової підготовки (ЦФП)
 }
 
 /// Форма підсумкового контролю за семестр (на рівні терміну)
 enum TermControlForm {
-  EXAM          // Екзамен
-  CREDIT        // Залік
+  EXAM // Екзамен
+  CREDIT // Залік
   GRADED_CREDIT // Диференційований залік
 }
 
 /// Шкала оцінювання: ЗСО → 12-бальна, фахові → 5-бальна
 enum GradeScale {
   TWELVE_POINT // 1–12 (загальноосвітні дисципліни)
-  FIVE_POINT   // 1–5 (фахові дисципліни)
+  FIVE_POINT // 1–5 (фахові дисципліни)
 }
 
 /// Національна текстова оцінка
 enum NationalGrade {
-  EXCELLENT      // Відмінно
-  GOOD           // Добре
-  SATISFACTORY   // Задовільно
+  EXCELLENT // Відмінно
+  GOOD // Добре
+  SATISFACTORY // Задовільно
   UNSATISFACTORY // Незадовільно
-  PASSED         // Зараховано (тільки для CREDIT)
-  NOT_PASSED     // Не зараховано (тільки для CREDIT)
+  PASSED // Зараховано (тільки для CREDIT)
+  NOT_PASSED // Не зараховано (тільки для CREDIT)
 }
 
 /// Статус семестрової оцінки (для перездач)
 enum SemesterGradeStatus {
-  ACTIVE     // Поточна дійсна оцінка
+  ACTIVE // Поточна дійсна оцінка
   SUPERSEDED // Замінена наступною спробою
 }
 
 /// Джерело семестрової оцінки — для підпису в заліковій книжці
 enum GradeOrigin {
-  REGULAR    // Звичайна оцінка (виставлена викладачем)
+  REGULAR // Звичайна оцінка (виставлена викладачем)
   RECOGNIZED // Перезарахована (Наказ 510 п.6.7/6.8)
-  MOBILITY   // Визнана за результатами академічної мобільності (розд. VIII)
+  MOBILITY // Визнана за результатами академічної мобільності (розд. VIII)
 }
 
 /// Укрупнена категорія освітнього компонента (для структури плану)
 enum CurriculumComponentType {
-  REGULAR       // Звичайна навчальна дисципліна
-  PRACTICE      // Виробнича / переддипломна практика
-  ATTESTATION   // Атестація / захист / ЗНО
+  REGULAR // Звичайна навчальна дисципліна
+  PRACTICE // Виробнича / переддипломна практика
+  ATTESTATION // Атестація / захист / ЗНО
   ELECTIVE_GROUP // Вибіркова група (студент обирає одну з кількох дисциплін)
 }
 
 /// Тип освітнього компонента
 enum ComponentType {
-  DISCIPLINE                 // Навчальна дисципліна
-  PRACTICE                   // Практика
-  COURSE_WORK                // Курсова робота
-  COURSE_PROJECT             // Курсовий проект
-  DIPLOMA_PROJECT            // Дипломне проектування
+  DISCIPLINE // Навчальна дисципліна
+  PRACTICE // Практика
+  COURSE_WORK // Курсова робота
+  COURSE_PROJECT // Курсовий проект
+  DIPLOMA_PROJECT // Дипломне проектування
   QUALIFICATION_WORK_DEFENSE // Захист кваліфікаційної роботи
-  QUALIFICATION_EXAM         // Кваліфікаційний іспит
-  STATE_EXAM                 // Державний іспит / ЄДКІ / НМТ / ЗНО
+  QUALIFICATION_EXAM // Кваліфікаційний іспит
+  STATE_EXAM // Державний іспит / ЄДКІ / НМТ / ЗНО
 }
 
 /// Форма підсумкового контролю в семестрі
 enum ControlForm {
-  EXAM                // Екзамен
-  TEST                // Залік
+  EXAM // Екзамен
+  TEST // Залік
   DIFFERENTIATED_TEST // Диференційований залік
-  COURSE_WORK         // Курсова робота
-  COURSE_PROJECT      // Курсовий проект
-  NONE                // Без підсумкового контролю (розподільчий рядок)
+  COURSE_WORK // Курсова робота
+  COURSE_PROJECT // Курсовий проект
+  NONE // Без підсумкового контролю (розподільчий рядок)
 }
 
 /// Вид практики
 enum PracticeType {
-  EDUCATIONAL    // Навчальна практика
-  TECHNOLOGICAL  // Технологічна / виробнича практика
+  EDUCATIONAL // Навчальна практика
+  TECHNOLOGICAL // Технологічна / виробнича практика
   PRE_GRADUATION // Переддипломна практика
 }
 
 /// Тип тижня в графіку навчального процесу
 enum CalendarWeekType {
-  INSTRUCTION       // Теоретичне навчання
-  EXAM_SESSION      // Екзаменаційна сесія
-  PRACTICE          // Практика
-  HOLIDAY           // Канікули
-  NATIONAL_HOLIDAY  // Святкові дні
+  INSTRUCTION // Теоретичне навчання
+  EXAM_SESSION // Екзаменаційна сесія
+  PRACTICE // Практика
+  HOLIDAY // Канікули
+  NATIONAL_HOLIDAY // Святкові дні
   STATE_ATTESTATION // Державна підсумкова атестація (ЗНО / НМТ)
-  GRADUATION_WORK   // Дипломне проектування / кваліфікаційна робота
-  DEFENSE           // Захист КР / кваліфікаційний іспит
+  GRADUATION_WORK // Дипломне проектування / кваліфікаційна робота
+  DEFENSE // Захист КР / кваліфікаційний іспит
 }
 
 /// Тип відхилення в індивідуальному навчальному плані
 enum IndividualPlanDeviationType {
-  ELECTIVE_SELECTION   // Вибір вибіркового компонента
-  RETAKE               // Перездача
-  EXTENDED_DEADLINE    // Продовження терміну
-  TRANSFERRED_CREDIT   // Перезарахований кредит
-  EXEMPTED             // Звільнення від компонента
-  ACCELERATED          // Прискорене освоєння
+  ELECTIVE_SELECTION // Вибір вибіркового компонента
+  RETAKE // Перездача
+  EXTENDED_DEADLINE // Продовження терміну
+  TRANSFERRED_CREDIT // Перезарахований кредит
+  EXEMPTED // Звільнення від компонента
+  ACCELERATED // Прискорене освоєння
   ADDITIONAL_COMPONENT // Додатковий компонент
 }
 
@@ -626,8 +634,8 @@ enum IndividualPlanDeviationType {
 /// Спеціальність (ліцензована одиниця, наприклад: F3 Комп'ютерні науки)
 model Specialty {
   id        String  @id @default(uuid())
-  code      String  @unique          // "F3", "D3", "073"
-  name      String                   // "Комп'ютерні науки"
+  code      String  @unique // "F3", "D3", "073"
+  name      String // "Комп'ютерні науки"
   shortName String? @map("short_name")
   isActive  Boolean @default(true) @map("is_active")
 
@@ -650,7 +658,7 @@ model Specialty {
   programs EducationalProgram[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("specialties")
 }
@@ -660,36 +668,36 @@ model Specialty {
 /// Освітньо-професійна програма (ОПП).
 /// Одна ОПП може породжувати декілька навчальних планів (по формі, базі, року).
 model EducationalProgram {
-  id                  String    @id @default(uuid())
-  specialtyId         String    @map("specialty_id")
-  specialty           Specialty @relation(fields: [specialtyId], references: [id])
+  id          String    @id @default(uuid())
+  specialtyId String    @map("specialty_id")
+  specialty   Specialty @relation(fields: [specialtyId], references: [id])
 
-  name                String            // "Комп'ютерні науки"
-  qualificationName   String            @map("qualification_name")   // "Фаховий молодший бакалавр з комп'ютерних наук"
-  qualificationLevel  String?           @map("qualification_level")  // "Фаховий молодший бакалавр"
-  edeboId             Int?    @unique   @map("edebo_id")             // universityStudyProgramId з ЄДЕБО
-  approvalDate        DateTime?         @map("approval_date")
-  approvalOrderNumber String?           @map("approval_order_number")
-  isActive            Boolean @default(true) @map("is_active")
+  name                String // "Комп'ютерні науки"
+  qualificationName   String    @map("qualification_name") // "Фаховий молодший бакалавр з комп'ютерних наук"
+  qualificationLevel  String?   @map("qualification_level") // "Фаховий молодший бакалавр"
+  edeboId             Int?      @unique @map("edebo_id") // universityStudyProgramId з ЄДЕБО
+  approvalDate        DateTime? @map("approval_date")
+  approvalOrderNumber String?   @map("approval_order_number")
+  isActive            Boolean   @default(true) @map("is_active")
   notes               String?
 
   // ── Поля, заповнювані при синхронізації з ЄДЕБО ──────────────────────────
-  studyProgramNameEn         String?   @map("study_program_name_en")
-  qualificationGroupId       Int?      @map("qualification_group_id")
-  qualificationGroupName     String?   @map("qualification_group_name")
-  universitySpecializationId Int?      @map("university_specialization_id")
-  specializationName         String?   @map("specialization_name")
+  studyProgramNameEn          String?   @map("study_program_name_en")
+  qualificationGroupId        Int?      @map("qualification_group_id")
+  qualificationGroupName      String?   @map("qualification_group_name")
+  universitySpecializationId  Int?      @map("university_specialization_id")
+  specializationName          String?   @map("specialization_name")
   /// 1 = Акредитовано ОП, 2 = Акредитовано спеціальність, null = не акредитовано
-  accreditationExistsType    Int?      @map("accreditation_exists_type")
-  accreditationExistsTypeName String?  @map("accreditation_exists_type_name")
-  edeboDateLastChange        DateTime? @map("edebo_date_last_change")
+  accreditationExistsType     Int?      @map("accreditation_exists_type")
+  accreditationExistsTypeName String?   @map("accreditation_exists_type_name")
+  edeboDateLastChange         DateTime? @map("edebo_date_last_change")
   /// Час останньої успішної синхронізації з ЄДЕБО
-  syncedAt                   DateTime? @map("synced_at")
+  syncedAt                    DateTime? @map("synced_at")
 
   curricula Curriculum[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([specialtyId])
   @@map("educational_programs")
@@ -700,9 +708,9 @@ model EducationalProgram {
 /// Навчальний план — контейнер версій.
 /// Унікальний для (ОПП × форма навчання × база освіти × рік вступу).
 model Curriculum {
-  id                  String             @id @default(uuid())
-  programId           String             @map("program_id")
-  program             EducationalProgram @relation(fields: [programId], references: [id])
+  id        String             @id @default(uuid())
+  programId String             @map("program_id")
+  program   EducationalProgram @relation(fields: [programId], references: [id])
 
   educationForm       EducationForm  @map("education_form")
   admissionBasis      AdmissionBasis @map("admission_basis")
@@ -716,7 +724,7 @@ model Curriculum {
   groupAssignments GroupCurriculumAssignment[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([programId, educationForm, admissionBasis, entryYear])
   @@index([programId])
@@ -730,18 +738,18 @@ model Curriculum {
 /// Після публікації (isPublished = true) нормативні поля незмінні.
 /// Виправлення вносяться через нову версію, а не перезапис.
 model CurriculumVersion {
-  id                  String     @id @default(uuid())
-  curriculumId        String     @map("curriculum_id")
-  curriculum          Curriculum @relation(fields: [curriculumId], references: [id])
+  id           String     @id @default(uuid())
+  curriculumId String     @map("curriculum_id")
+  curriculum   Curriculum @relation(fields: [curriculumId], references: [id])
 
-  versionNumber       Int      @map("version_number")
+  versionNumber       Int       @map("version_number")
   // Метадані затвердження зберігаються опційно: плани заходять у систему вже
   // офіційно затвердженими, тож введення цих полів не вимагається. Колонки
   // лишаємо для майбутніх друкованих витягів/звітності.
   approvalDate        DateTime? @map("approval_date")
   approvalOrderNumber String?   @map("approval_order_number")
   approvedBy          String?   @map("approved_by")
-  isPublished         Boolean  @default(false) @map("is_published")
+  isPublished         Boolean   @default(false) @map("is_published")
   publishedAt         DateTime? @map("published_at")
   deprecatedAt        DateTime? @map("deprecated_at") // null = ще актуальна
   notes               String?
@@ -763,11 +771,11 @@ model CurriculumVersion {
 
 /// Розділ навчального плану (блок ЗСО, цикл загальної підготовки тощо)
 model CurriculumSection {
-  id          String            @id @default(uuid())
-  versionId   String            @map("version_id")
-  version     CurriculumVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  id        String            @id @default(uuid())
+  versionId String            @map("version_id")
+  version   CurriculumVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
 
-  code         String?               // "ЗСО", "ЦЗП", "ЦФП"
+  code         String? // "ЗСО", "ЦЗП", "ЦФП"
   name         String
   orderIndex   Int                   @map("order_index")
   sectionType  CurriculumSectionType @map("section_type")
@@ -785,9 +793,9 @@ model CurriculumSection {
 
 /// Блок вибіркових компонентів (студент вибирає N з M варіантів у семестрі)
 model ElectiveBlock {
-  id            String            @id @default(uuid())
-  sectionId     String            @map("section_id")
-  section       CurriculumSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  id        String            @id @default(uuid())
+  sectionId String            @map("section_id")
+  section   CurriculumSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
 
   name           String // "Блок вільного вибору 4 семестр"
   semesterNumber Int    @map("semester_number")
@@ -815,7 +823,7 @@ model CurriculumComponent {
   electiveBlockId String?        @map("elective_block_id")
   electiveBlock   ElectiveBlock? @relation(fields: [electiveBlockId], references: [id])
 
-  code          String?       // "ОК1", "ВК1"
+  code          String? // "ОК1", "ВК1"
   name          String
   componentType ComponentType @map("component_type")
   totalEcts     Decimal       @map("total_ects") @db.Decimal(6, 2)
@@ -834,19 +842,19 @@ model CurriculumComponent {
   componentKind CurriculumComponentType @default(REGULAR) @map("component_kind")
 
   // ── Розподіл годин ────────────────────────────────────────────────────────
-  auditoryHours       Int? @map("auditory_hours")       // Аудиторні (загалом)
-  lectureHours        Int? @map("lecture_hours")        // Лекційні
-  practicalHours      Int? @map("practical_hours")      // Практичні заняття
-  seminarHours        Int? @map("seminar_hours")        // Семінарські
-  labHours            Int? @map("lab_hours")            // Лабораторні
-  selfStudyHours      Int? @map("self_study_hours")     // Самостійна робота
-  otherHours          Int? @map("other_hours")          // Інші (консультації тощо)
+  auditoryHours       Int? @map("auditory_hours") // Аудиторні (загалом)
+  lectureHours        Int? @map("lecture_hours") // Лекційні
+  practicalHours      Int? @map("practical_hours") // Практичні заняття
+  seminarHours        Int? @map("seminar_hours") // Семінарські
+  labHours            Int? @map("lab_hours") // Лабораторні
+  selfStudyHours      Int? @map("self_study_hours") // Самостійна робота
+  otherHours          Int? @map("other_hours") // Інші (консультації тощо)
   znoPreparationHours Int? @map("zno_preparation_hours") // Підготовка до ЗНО (тільки для ЗСО)
 
   // ── Вибіркова група: ієрархія альтернатив ─────────────────────────────────
-  groupCode         String?             @map("group_code")          // "ВК1", "ВК4"
-  parentComponentId String?             @map("parent_component_id")
-  parentComponent   CurriculumComponent? @relation("ComponentAlternatives", fields: [parentComponentId], references: [id], onDelete: SetNull)
+  groupCode         String?               @map("group_code") // "ВК1", "ВК4"
+  parentComponentId String?               @map("parent_component_id")
+  parentComponent   CurriculumComponent?  @relation("ComponentAlternatives", fields: [parentComponentId], references: [id], onDelete: SetNull)
   alternatives      CurriculumComponent[] @relation("ComponentAlternatives")
 
   terms              CurriculumComponentTerm[]
@@ -873,8 +881,8 @@ model CurriculumComponentTerm {
   semesterNumber   Int              @map("semester_number")
   ects             Decimal          @db.Decimal(6, 2)
   hours            Int
-  hoursPerWeek     Int?             @map("hours_per_week")   // Годин на тиждень (знаменник у "34/2")
-  controlForm      TermControlForm? @map("control_form")     // Форма підсумкового контролю (null = не вказано)
+  hoursPerWeek     Int?             @map("hours_per_week") // Годин на тиждень (знаменник у "34/2")
+  controlForm      TermControlForm? @map("control_form") // Форма підсумкового контролю (null = не вказано)
   hasCourseWork    Boolean          @default(false) @map("has_course_work")
   hasCourseProject Boolean          @default(false) @map("has_course_project")
 
@@ -886,20 +894,27 @@ model CurriculumComponentTerm {
   /// або «Вимоги техніки безпеки»). Опційно; відображається в листку навантаження.
   subgroupJustification String? @map("subgroup_justification")
 
-  workingTerms       WorkingCurriculumComponentTerm[]
-  subjectAssignments TeacherLoadSubjectAssignment[]
-  scheduleEntries    ScheduleEntry[]
-  studentSubgroups   StudentSubgroup[]
-  lessonSessions     LessonSession[]
+  /// Семестр, доданий робочим навчальним планом (зміни МОН, рішення педради), якого
+  /// немає в затвердженому навчальному плані. null = семестр затвердженого плану.
+  /// Такі семестри не входять у перегляд і нормативні перевірки плану.
+  addedByWorkingCurriculumId String?            @map("added_by_working_curriculum_id")
+  addedByWorkingCurriculum   WorkingCurriculum? @relation("WorkingAddedTerms", fields: [addedByWorkingCurriculumId], references: [id], onDelete: Restrict)
+
+  workingTerms                  WorkingCurriculumComponentTerm[]
+  subjectAssignments            TeacherLoadSubjectAssignment[]
+  scheduleEntries               ScheduleEntry[]
+  studentSubgroups              StudentSubgroup[]
+  lessonSessions                LessonSession[]
   /// @deprecated back-relation для ElectiveComponent.curriculumTermId (deprecated)
-  electiveComponent  ElectiveComponent?
-  semesterGrades     SemesterGrade[]
+  electiveComponent             ElectiveComponent?
+  semesterGrades                SemesterGrade[]
   diplomaSupervisionAssignments DiplomaSupervisionAssignment[]
-  creditRecognitionItems  CreditRecognitionItem[]
-  academicMobilityItems   AcademicMobilityItem[]
+  creditRecognitionItems        CreditRecognitionItem[]
+  academicMobilityItems         AcademicMobilityItem[]
 
   @@unique([componentId, semesterNumber])
   @@index([componentId])
+  @@index([addedByWorkingCurriculumId])
   @@map("curriculum_component_terms")
 }
 
@@ -943,10 +958,10 @@ model TimeBudgetEntry {
   versionId String            @map("version_id")
   version   CurriculumVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
 
-  label      String           // "Аудиторних годин", "Самостійна робота"
-  totalHours Int              @map("total_hours")
-  totalEcts  Decimal?         @map("total_ects") @db.Decimal(6, 2)
-  orderIndex Int              @map("order_index")
+  label      String // "Аудиторних годин", "Самостійна робота"
+  totalHours Int      @map("total_hours")
+  totalEcts  Decimal? @map("total_ects") @db.Decimal(6, 2)
+  orderIndex Int      @map("order_index")
 
   @@index([versionId])
   @@map("time_budget_entries")
@@ -986,12 +1001,12 @@ model GroupCurriculumAssignment {
   effectiveFrom  DateTime  @map("effective_from")
   effectiveUntil DateTime? @map("effective_until") // null = активне прив'язання
   isActive       Boolean   @default(true) @map("is_active")
-  assignedBy     String?   @map("assigned_by")     // userId
-  reason         String?                            // причина призначення
+  assignedBy     String?   @map("assigned_by") // userId
+  reason         String? // причина призначення
 
-  electiveSelections   GroupElectiveSelection[]
-  workingAssignments   GroupWorkingCurriculumAssignment[]
-  studentPlans         StudentIndividualPlan[]
+  electiveSelections GroupElectiveSelection[]
+  workingAssignments GroupWorkingCurriculumAssignment[]
+  studentPlans       StudentIndividualPlan[]
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1005,13 +1020,13 @@ model GroupCurriculumAssignment {
 /// Робочий навчальний план — операційний шар для конкретного навчального року.
 /// Один на (версія плану × навчальний рік).
 model WorkingCurriculum {
-  id           String            @id @default(uuid())
-  versionId    String            @map("version_id")
-  version      CurriculumVersion @relation(fields: [versionId], references: [id])
+  id        String            @id @default(uuid())
+  versionId String            @map("version_id")
+  version   CurriculumVersion @relation(fields: [versionId], references: [id])
 
-  academicYear    String  @map("academic_year")    // "2024-2025"
-  semesterNumbers Int[]   @map("semester_numbers") // наприклад [3, 4]
-  isApproved      Boolean @default(false) @map("is_approved")
+  academicYear    String    @map("academic_year") // "2024-2025"
+  semesterNumbers Int[]     @map("semester_numbers") // наприклад [3, 4]
+  isApproved      Boolean   @default(false) @map("is_approved")
   approvedAt      DateTime? @map("approved_at")
   notes           String?
 
@@ -1027,16 +1042,18 @@ model WorkingCurriculum {
   /// Номер протоколу засідання профспілкового комітету.
   tradeUnionProtocolNumber String?   @map("trade_union_protocol_number")
 
-  componentTerms     WorkingCurriculumComponentTerm[]
-  subjectAssignments TeacherLoadSubjectAssignment[]
+  componentTerms                WorkingCurriculumComponentTerm[]
+  /// Семестри, яких немає в затвердженому плані, додані цим РНП.
+  addedTerms                    CurriculumComponentTerm[]          @relation("WorkingAddedTerms")
+  subjectAssignments            TeacherLoadSubjectAssignment[]
   diplomaSupervisionAssignments DiplomaSupervisionAssignment[]
-  schedules          Schedule[]
+  schedules                     Schedule[]
   /// Snapshot-layer: explicit group bindings recorded at assignment time.
   /// For live/current group membership use GroupCurriculumAssignment WHERE versionId AND isActive.
-  groupSnapshots GroupWorkingCurriculumAssignment[]
+  groupSnapshots                GroupWorkingCurriculumAssignment[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([versionId, academicYear])
   @@index([versionId])
@@ -1049,7 +1066,7 @@ model WorkingCurriculum {
 model WorkingCurriculumComponentTerm {
   id                  String                  @id @default(uuid())
   workingCurriculumId String                  @map("working_curriculum_id")
-  workingCurriculum   WorkingCurriculum        @relation(fields: [workingCurriculumId], references: [id], onDelete: Cascade)
+  workingCurriculum   WorkingCurriculum       @relation(fields: [workingCurriculumId], references: [id], onDelete: Cascade)
   componentTermId     String                  @map("component_term_id")
   componentTerm       CurriculumComponentTerm @relation(fields: [componentTermId], references: [id], onDelete: Restrict)
 
@@ -1060,7 +1077,16 @@ model WorkingCurriculumComponentTerm {
   independentHours  Int @default(0) @map("independent_hours")
   consultationHours Int @default(0) @map("consultation_hours")
 
-  weeklyLectureHours   Decimal? @map("weekly_lecture_hours")   @db.Decimal(4, 1)
+  /// Відхилення РНП від навчального плану (РНП щороку уточнює план — Наказ МОН №510,
+  /// п. 5.14). null = як у навчальному плані.
+  /// Кредити ЄКТС компонента в цьому семестрі за РНП.
+  ects        Decimal?         @db.Decimal(6, 2)
+  /// Форма підсумкового контролю за РНП.
+  controlForm TermControlForm? @map("control_form")
+  /// Назва дисципліни за РНП (напр. «Основи національного спротиву» на місці ОК9).
+  displayName String?          @map("display_name")
+
+  weeklyLectureHours   Decimal? @map("weekly_lecture_hours") @db.Decimal(4, 1)
   weeklyPracticalHours Decimal? @map("weekly_practical_hours") @db.Decimal(4, 1)
 
   /// Режим розподілу практичних/лабораторних: потік чи окремо на кожну групу.
@@ -1083,7 +1109,7 @@ model WorkingCurriculumComponentTerm {
 
   /// Кількість контрольних (модульних) робіт за семестр, що виконуються під час
   /// аудиторних занять (Наказ МОН №686 п.11, 0.25 год/роботу на студента).
-  controlWorksAuditoryCount Int @default(0) @map("control_works_auditory_count")
+  controlWorksAuditoryCount    Int @default(0) @map("control_works_auditory_count")
   /// Кількість контрольних (модульних) робіт за семестр, що виконуються під час
   /// самостійної роботи (Наказ МОН №686 п.12, 0.33 год/роботу на студента).
   controlWorksIndependentCount Int @default(0) @map("control_works_independent_count")
@@ -1114,12 +1140,12 @@ model WorkingCurriculumComponentTerm {
 /// Прив'язування групи до робочого навчального плану на навчальний рік.
 /// Унікальність: одна група — один робочий план на рік.
 model GroupWorkingCurriculumAssignment {
-  id                  String            @id @default(uuid())
-  groupId             String            @map("group_id")
-  group               Group             @relation(fields: [groupId], references: [id])
-  workingCurriculumId String            @map("working_curriculum_id")
-  workingCurriculum   WorkingCurriculum @relation(fields: [workingCurriculumId], references: [id])
-  assignmentId        String            @map("assignment_id")
+  id                  String                    @id @default(uuid())
+  groupId             String                    @map("group_id")
+  group               Group                     @relation(fields: [groupId], references: [id])
+  workingCurriculumId String                    @map("working_curriculum_id")
+  workingCurriculum   WorkingCurriculum         @relation(fields: [workingCurriculumId], references: [id])
+  assignmentId        String                    @map("assignment_id")
   assignment          GroupCurriculumAssignment @relation(fields: [assignmentId], references: [id])
 
   academicYear String  @map("academic_year")
@@ -1174,30 +1200,30 @@ model GroupElectiveSelection {
 /// academicYear — denormalized від season.academicYear для ефективної фільтрації без JOIN.
 /// componentId → CurriculumComponent: обраний варіант (назва, год., кредити з CurriculumComponentTerm).
 model StudentElectiveSelection {
-  id          String              @id @default(uuid())
-  studentId   String              @map("student_id")
-  student     Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   /// Canonical reference: season.blockId = слот, season.academicYear = рік
-  seasonId    String              @map("season_id")
-  season      ElectiveBlockSeason @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  seasonId String              @map("season_id")
+  season   ElectiveBlockSeason @relation(fields: [seasonId], references: [id], onDelete: Restrict)
 
   /// Обраний варіант дисципліни (один з season.offerings[].component)
   componentId String              @map("component_id")
   component   CurriculumComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
 
   /// Denormalized від season.academicYear — тільки для ефективних запитів
-  academicYear String             @map("academic_year")
+  academicYear String @map("academic_year")
 
-  method         SelectionMethod  @default(VOLUNTARY)
-  status         SelectionStatus  @default(PENDING)
-  overrideReason String?          @map("override_reason")
+  method         SelectionMethod @default(VOLUNTARY)
+  status         SelectionStatus @default(PENDING)
+  overrideReason String?         @map("override_reason")
 
   // Audit trail
   submittedAt   DateTime  @default(now()) @map("submitted_at")
   confirmedAt   DateTime? @map("confirmed_at")
-  confirmedById String? @map("confirmed_by_id")
-  confirmedBy   User?   @relation("ElectiveSelectionConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  confirmedById String?   @map("confirmed_by_id")
+  confirmedBy   User?     @relation("ElectiveSelectionConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
 
   @@unique([studentId, seasonId])
   @@index([seasonId])
@@ -1223,7 +1249,7 @@ model StudentIndividualPlan {
   items StudentIndividualPlanItem[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("student_individual_plans")
 }
@@ -1239,7 +1265,7 @@ model StudentIndividualPlanItem {
 
   deviationType IndividualPlanDeviationType @map("deviation_type")
   notes         String?
-  resolvedAt    DateTime? @map("resolved_at")
+  resolvedAt    DateTime?                   @map("resolved_at")
 
   @@index([planId])
   @@map("student_individual_plan_items")
@@ -1250,21 +1276,21 @@ model StudentIndividualPlanItem {
 /// Статус каталогу ВК на поточний навчальний рік.
 /// Положення КПЕФК від 01.09.2023, наказ №30-од.
 enum CatalogStatus {
-  DRAFT  /// Підготовка (до 1 березня): каталог не публікується студентам
-  OPEN   /// Вибір відкрито (1 квітня – 15 травня)
-  LATE   /// Продовжений вибір за поважних причин (15 травня – 1 червня)
+  DRAFT /// Підготовка (до 1 березня): каталог не публікується студентам
+  OPEN /// Вибір відкрито (1 квітня – 15 травня)
+  LATE /// Продовжений вибір за поважних причин (15 травня – 1 червня)
   CLOSED /// Вибір завершено (після 1 червня)
 }
 
 /// Спосіб, яким студент отримав ВК (§3.4, §3.5, Додаток 3 Положення).
 enum SelectionMethod {
   VOLUNTARY /// Студент обрав самостійно — "Заява"
-  ASSIGNED  /// Призначено адміністратором — "Наказ"
+  ASSIGNED /// Призначено адміністратором — "Наказ"
 }
 
 /// Стан реєстрації студента на ВК.
 enum SelectionStatus {
-  PENDING   /// Очікує підтвердження (під час OPEN/LATE)
+  PENDING /// Очікує підтвердження (під час OPEN/LATE)
   CONFIRMED /// Підтверджено після 1 червня (§3.9)
   CANCELLED /// Скасовано студентом під час OPEN
 }
@@ -1294,15 +1320,15 @@ model ElectiveSeason {
   pedagogicalCouncilDate           DateTime? @map("pedagogical_council_date")
   pedagogicalCouncilProtocolNumber String?   @map("pedagogical_council_protocol_number")
   /// §2.4 — наказ директора про введення каталогу в дію
-  directorOrderNumber String?   @map("director_order_number")
-  directorOrderDate   DateTime? @map("director_order_date")
+  directorOrderNumber              String?   @map("director_order_number")
+  directorOrderDate                DateTime? @map("director_order_date")
 
   notes String?
 
   blockSeasons ElectiveBlockSeason[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("elective_seasons")
 }
@@ -1317,8 +1343,8 @@ model ElectiveBlockSeason {
   id            String        @id @default(uuid())
   blockId       String        @map("block_id")
   block         ElectiveBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
-  academicYear  String        @map("academic_year")  // "2025-2026"
-  catalogStatus CatalogStatus @default(DRAFT)        @map("catalog_status")
+  academicYear  String        @map("academic_year") // "2025-2026"
+  catalogStatus CatalogStatus @default(DRAFT) @map("catalog_status")
 
   /// Річна кампанія, в межах якої створено цей block-сезон.
   /// null = створений вручну до впровадження кампаній (legacy).
@@ -1330,7 +1356,7 @@ model ElectiveBlockSeason {
   groupSelections GroupElectiveSelection[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([blockId, academicYear])
   @@index([academicYear])
@@ -1348,12 +1374,12 @@ model ElectiveOffering {
   componentId String              @map("component_id")
   component   CurriculumComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
 
-  syllabusUrl String?  @map("syllabus_url")
-  isHigherEd  Boolean  @default(false) @map("is_higher_ed")
+  syllabusUrl String? @map("syllabus_url")
+  isHigherEd  Boolean @default(false) @map("is_higher_ed")
   description String?
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([seasonId, componentId])
   @@index([seasonId])
@@ -1366,15 +1392,15 @@ model ElectiveOffering {
 
 /// @deprecated — використовуйте ElectiveOffering. Буде видалено.
 model ElectiveComponent {
-  id           String @id @default(uuid())
+  id           String  @id @default(uuid())
   name         String
-  oppCode      String @map("opp_code")       // "122", "073", "071" …
-  oppName      String @map("opp_name")
-  semester     Int                            // 4 або 5 (§3.3)
-  ectsCredits  Int    @map("ects_credits")
-  cyclicComm   String @map("cyclic_comm")     // Циклова комісія
+  oppCode      String  @map("opp_code") // "122", "073", "071" …
+  oppName      String  @map("opp_name")
+  semester     Int // 4 або 5 (§3.3)
+  ectsCredits  Int     @map("ects_credits")
+  cyclicComm   String  @map("cyclic_comm") // Циклова комісія
   syllabusUrl  String? @map("syllabus_url")
-  academicYear String @map("academic_year")   // "2024-2025"
+  academicYear String  @map("academic_year") // "2024-2025"
 
   /// §1.11 — позначка для ВК вищої освіти (потребує дозволу директора)
   isHigherEd    Boolean       @default(false) @map("is_higher_ed")
@@ -1388,7 +1414,7 @@ model ElectiveComponent {
   registrations ElectiveRegistration[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([oppCode, academicYear])
   @@map("elective_components")
@@ -1396,10 +1422,10 @@ model ElectiveComponent {
 
 /// @deprecated — використовуйте StudentElectiveSelection. Буде видалено.
 model ElectiveRegistration {
-  id         String @id @default(uuid())
-  studentId  String @map("student_id")
-  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  electiveId String @map("elective_id")
+  id         String            @id @default(uuid())
+  studentId  String            @map("student_id")
+  student    Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  electiveId String            @map("elective_id")
   elective   ElectiveComponent @relation(fields: [electiveId], references: [id], onDelete: Cascade)
 
   academicYear String @map("academic_year")
@@ -1442,12 +1468,12 @@ model ElectiveRegistration {
 ///   до навчальної роботи викладача (наприклад, перевірка СРС, індивідуальні консультації
 ///   понад 2%, п.8 «Індивідуальне заняття»). Облік визначається внутрішнім положенням закладу.
 enum LessonType {
-  LECTURE      // Лекції              — Наказ МОН №686, п.4
-  PRACTICE     // Практичні заняття   — Наказ МОН №686, п.5
-  LAB          // Лабораторні роботи  — Наказ МОН №686, п.6
-  SEMINAR      // Семінари            — Наказ МОН №686, п.7
+  LECTURE // Лекції              — Наказ МОН №686, п.4
+  PRACTICE // Практичні заняття   — Наказ МОН №686, п.5
+  LAB // Лабораторні роботи  — Наказ МОН №686, п.6
+  SEMINAR // Семінари            — Наказ МОН №686, п.7
   CONSULTATION // Консультації        — Наказ МОН №686, п.9 (2%/6% від обсягу дисципліни)
-  SPRS         // СПРС (внутрішній показник закладу; не окремий вид у Наказі №686)
+  SPRS // СПРС (внутрішній показник закладу; не окремий вид у Наказі №686)
 
   /// Проведення семестрового заліку (п.14) або екзамену (п.16). Завжди по групах
   /// (кожна група складає окремо), без поділу на підгрупи.
@@ -1477,7 +1503,7 @@ enum LessonType {
 
 /// Формат проведення семестрового екзамену (Наказ МОН №686 п.16).
 enum ExamFormat {
-  ORAL    // Усно     — 0.33 год на одного здобувача
+  ORAL // Усно     — 0.33 год на одного здобувача
   WRITTEN // Письмово — до 3 год на групу (проведення) + 0.5 год на роботу (перевірка)
 }
 
@@ -1490,7 +1516,7 @@ enum SupervisionRole {
 
 /// Стан запису навантаження
 enum LoadStatus {
-  DRAFT     // Чернетка (редагується заступником директора)
+  DRAFT // Чернетка (редагується заступником директора)
   CONFIRMED // Підтверджено наказом директора
 }
 
@@ -1515,7 +1541,7 @@ model TeacherLoadSubjectAssignment {
   id String @id @default(uuid())
 
   workingCurriculumId String            @map("working_curriculum_id")
-  workingCurriculum   WorkingCurriculum  @relation(fields: [workingCurriculumId], references: [id], onDelete: Cascade)
+  workingCurriculum   WorkingCurriculum @relation(fields: [workingCurriculumId], references: [id], onDelete: Cascade)
 
   curriculumComponentTermId String                  @map("curriculum_component_term_id")
   curriculumComponentTerm   CurriculumComponentTerm @relation(fields: [curriculumComponentTermId], references: [id], onDelete: Restrict)
@@ -1546,7 +1572,7 @@ model TeacherLoadSubjectAssignment {
   lessonAssignments TeacherLoadLessonAssignment[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([workingCurriculumId])
   @@index([primaryTeacherId])
@@ -1581,7 +1607,7 @@ model TeacherLoadLessonAssignment {
   overrideTeacher   Teacher? @relation("LessonOverrideTeacher", fields: [overrideTeacherId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([subjectAssignmentId])
   @@index([overrideTeacherId])
@@ -1620,13 +1646,83 @@ model DiplomaSupervisionAssignment {
   assignedBy   User   @relation(fields: [assignedById], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([studentId, curriculumComponentTermId, teacherId])
   @@index([workingCurriculumId])
   @@index([teacherId])
   @@index([studentId])
   @@map("diploma_supervision_assignments")
+}
+
+/// Заздалегідь оголошена квота керівництва дипломними роботами на навчальний рік
+/// (Наказ МОН №686, п.20). Існує через розрив у часі: наказ про педнавантаження
+/// підписується орієнтовно до 1 вересня, а здобувачі обирають керівника лише
+/// в березні (`DiplomaSupervisionAssignment`). До березня відоме лише те, скільки
+/// робіт максимум візьме викладач — цю величину й фіксує ця модель.
+///
+/// Квота на рівні (викладач × навчальний рік), а не окремого робочого плану —
+/// ліміт 720×ставка (Ст. 60 №2745-VIII) теж рахується на рік, незалежно від
+/// кількості програм/планів, у яких викладач керує дипломами.
+///
+/// Використання:
+///   • quota.maxSupervisions × 16 год — планові години для hard-block 720×ставка
+///     при підтвердженні наказу (`assertTeacherHoursWithinLimit`), доки реальних
+///     призначень ще немає або їх менше, ніж квота;
+///   • hard-block у `DiplomaSupervisionService.assign()` — перевищити квоту
+///     призначенням ролі SUPERVISOR не можна без явної зміни квоти.
+model DiplomaSupervisionQuota {
+  id String @id @default(uuid())
+
+  teacherId String  @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  academicYear String @map("academic_year")
+
+  /// Максимальна кількість дипломних робіт, якими керуватиме викладач (роль
+  /// SUPERVISOR) цього навчального року.
+  maxSupervisions Int @map("max_supervisions")
+
+  notes String?
+
+  createdById String @map("created_by_id")
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([teacherId, academicYear])
+  @@map("diploma_supervision_quotas")
+}
+
+/// Години рецензування кваліфікаційних робіт, закладені в тарифікації викладача на
+/// навчальний рік (Наказ МОН №686, п.20: до 2 год на здобувача рецензенту).
+///
+/// Рецензент не прив'язується до студента в системі (Положення КПЕФК передбачає
+/// зовнішнього рецензента), тому для внутрішніх викладачів, у яких тарифікація
+/// містить такі години, зберігається лише річна сума. Вона враховується в загальному
+/// навантаженні й у ліміті 720×ставка, але не має ні квоти, ні розподілу по студентах.
+/// Джерело — імпорт тарифікації (`TeacherLoadImportService.commit`).
+model DiplomaReviewLoad {
+  id String @id @default(uuid())
+
+  teacherId String  @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  academicYear String @map("academic_year")
+
+  hours Decimal @db.Decimal(6, 2)
+
+  notes String?
+
+  createdById String @map("created_by_id")
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([teacherId, academicYear])
+  @@map("diploma_review_loads")
 }
 
 // ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -1662,23 +1758,23 @@ model ParentInfo {
   updatedBy   User?   @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("parent_info")
 }
 
 /// Журнал адміністративних змін — write-операції з персональними даними.
 model AuditLog {
-  id         String @id @default(cuid())
-  userId     String @map("user_id")
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   /// Тип дії: 'UPDATE_PARENT_INFO', тощо
   action     String
   /// Id цільової сутності (studentId, тощо)
-  targetId   String @map("target_id")
+  targetId   String  @map("target_id")
   /// Тип цільової сутності: 'Student', тощо
-  targetType String @map("target_type")
+  targetType String  @map("target_type")
   ipAddress  String? @map("ip_address")
   metadata   Json?
 
@@ -1698,14 +1794,14 @@ model AuditLog {
 /// ODD    — лише непарний тиждень (чисельник).
 /// EVEN   — лише парний тиждень (знаменник).
 enum WeekParity {
-  ODD   // Непарний
-  EVEN  // Парний
+  ODD // Непарний
+  EVEN // Парний
   EVERY // Щотижня
 }
 
 /// Стан розкладу групи.
 enum ScheduleStatus {
-  DRAFT     // Чернетка (диспетчер редагує)
+  DRAFT // Чернетка (диспетчер редагує)
   PUBLISHED // Опубліковано (видно студентам / викладачам)
 }
 
@@ -1729,13 +1825,24 @@ model Schedule {
   /// Час слоту — фіксований (HOMEROOM_BELL), день обирає диспетчер для групи.
   homeroomDayOfWeek Int? @map("homeroom_day_of_week")
 
-  entries ScheduleEntry[]
+  /// Період дії розкладу (включно). null = типовий: від понеділка 1 вересня /
+  /// 1 лютого на кількість тижнів теоретичного навчання з графіка навчального
+  /// процесу. Тиждень, що містить validFrom, — перший (непарний, чисельник).
+  validFrom DateTime? @map("valid_from") @db.Date
+  validTo   DateTime? @map("valid_to") @db.Date
+
+  entries            ScheduleEntry[]
+  generationSnapshot ScheduleGenerationSnapshot?
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([groupId, academicYear, semesterNumber])
   @@index([workingCurriculumId])
+  /// Найгарячіший фільтр модуля: вибірка занять періоду по ВСІХ групах
+  /// (розрахунок конфліктів, зведений перегляд, генератор). Unique вище має
+  /// префікс groupId і для запиту без групи не годиться.
+  @@index([academicYear, semesterNumber])
   @@map("schedules")
 }
 
@@ -1747,8 +1854,15 @@ model ScheduleEntry {
   scheduleId String   @map("schedule_id")
   schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
-  dayOfWeek      Int        @map("day_of_week")  // 1 = Пн ... 5 = Пт
-  slotNumber     Int        @map("slot_number")  // 1..5 (номер пари)
+  dayOfWeek      Int        @map("day_of_week") // 1 = Пн ... 5 = Пт, 6 = Сб (додатковий день)
+  slotNumber     Int        @map("slot_number") // 1..5 (номер пари)
+
+  /// Лише для суботи (dayOfWeek = 6): з якої по яку суботу діє пара (включно).
+  /// Разова пара: dateFrom = dateTo. dateTo = null — «до кінця графіку», тобто
+  /// до кінця періоду дії розкладу (підлаштовується, якщо період змінять).
+  /// Для Пн–Пт обидва null: заняття діє весь період за парністю тижня.
+  dateFrom DateTime? @map("date_from") @db.Date
+  dateTo   DateTime? @map("date_to") @db.Date
   weekParity     WeekParity @default(EVERY) @map("week_parity")
   lessonType     LessonType @map("lesson_type")
   /// null = вся група; 1/2/3 = конкретна підгрупа
@@ -1765,11 +1879,15 @@ model ScheduleEntry {
   /// Посилання на онлайн-конференцію для дистанційного/змішаного заняття (ТЗ §3.6, §7.4).
   onlineUrl String? @map("online_url")
 
+  /// Закріплене диспетчером вручну: перегенерація розкладу групи його не видаляє
+  /// і не займає його слот. Захищає ЛИШЕ від генерації — явне видалення працює.
+  isLocked Boolean @default(false) @map("is_locked")
+
   substitutions  ScheduleSubstitution[]
   lessonSessions LessonSession[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([scheduleId])
   @@index([teacherId])
@@ -1779,10 +1897,10 @@ model ScheduleEntry {
 
 /// Тип оперативної заміни заняття на конкретну дату (ТЗ §3.8, §7.3).
 enum SubstitutionType {
-  CANCELLED      // Заняття скасовано на цю дату
+  CANCELLED // Заняття скасовано на цю дату
   TEACHER_CHANGE // Заміна викладача
-  ROOM_CHANGE    // Заміна аудиторії
-  MOVED          // Перенесено на інший день/слот
+  ROOM_CHANGE // Заміна аудиторії
+  MOVED // Перенесено на інший день/слот
 }
 
 /// Оперативна заміна/перенесення/скасування заняття на конкретну календарну
@@ -1811,12 +1929,43 @@ model ScheduleSubstitution {
   createdById String? @map("created_by_id")
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([entryId, date])
   @@index([entryId])
   @@index([date])
   @@map("schedule_substitutions")
+}
+
+/// Знімок розкладу групи ПЕРЕД останньою генерацією — для кнопки
+/// «Скасувати генерацію» (Фаза 2). Один на розклад: кожна нова генерація
+/// перезаписує попередній знімок, успішний відкат його видаляє.
+///
+/// Заняття зберігаються як JSON, а не окремою таблицею копій, свідомо:
+/// таблиця потребувала б FK на curriculumComponentTermId (не nullable →
+/// onDelete: Restrict), і невикористаний знімок блокував би скидання версії
+/// навчального плану. Ціна рішення — посилання всередині JSON можуть
+/// «протухнути», тому відкат їх валідує й деградує з попередженнями.
+model ScheduleGenerationSnapshot {
+  id         String   @id @default(uuid())
+  scheduleId String   @unique @map("schedule_id")
+  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  /// Масив занять розкладу на момент запуску генерації (разом із закріпленими).
+  /// Порожній масив — валідний знімок: до генерації розклад був порожній.
+  entries Json
+
+  /// Значення Schedule.homeroomDayOfWeek на момент знімка.
+  homeroomDayOfWeek   Int?      @map("homeroom_day_of_week")
+  /// Значення Schedule.generatedAt на момент знімка (щоб відкат повернув і його).
+  previousGeneratedAt DateTime? @map("previous_generated_at")
+
+  /// Хто запустив генерацію, що створила цей знімок.
+  createdById String? @map("created_by_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("schedule_generation_snapshots")
 }
 
 /// Налаштування модуля розкладу (ТЗ §3.4, §4 — Адміністратор системи).
@@ -1825,9 +1974,9 @@ model ScheduleSettings {
   id String @id @default(uuid())
 
   /// Макс. пар на день для денної форми (ТЗ §3.4).
-  maxPairsFullTime Int  @default(4) @map("max_pairs_full_time")
+  maxPairsFullTime      Int     @default(4) @map("max_pairs_full_time")
   /// Макс. пар на день для заочної/дистанційної/змішаної; null = без обмеження.
-  maxPairsPartTime Int? @map("max_pairs_part_time")
+  maxPairsPartTime      Int?    @map("max_pairs_part_time")
   /// Чи рахується виховна година в ліміті пар на день (ТЗ §3.5).
   homeroomCountsToLimit Boolean @default(false) @map("homeroom_counts_to_limit")
 
@@ -1856,19 +2005,19 @@ model GradeWeightSettings {
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 
 enum SurveyStatus {
-  DRAFT  // Чернетка: питання редагуються, студенти не бачать
-  OPEN   // Відкрите: студенти проходять
+  DRAFT // Чернетка: питання редагуються, студенти не бачать
+  OPEN // Відкрите: студенти проходять
   CLOSED // Закрите: лише перегляд результатів
 }
 
 enum SurveyQuestionType {
-  RATING        // Рейтинг (зірки 1..5)
-  TEXT          // Коротка відповідь (однорядкова)
-  PARAGRAPH     // Абзац (textarea)
+  RATING // Рейтинг (зірки 1..5)
+  TEXT // Коротка відповідь (однорядкова)
+  PARAGRAPH // Абзац (textarea)
   SINGLE_CHOICE // Один варіант (radio) — заміняє колишній YES_NO
-  MULTI_CHOICE  // Прапорці (кілька)
-  DROPDOWN      // Спадний список (один)
-  SCALE         // Лінійна шкала (налаштовувана 1..N + підписи)
+  MULTI_CHOICE // Прапорці (кілька)
+  DROPDOWN // Спадний список (один)
+  SCALE // Лінійна шкала (налаштовувана 1..N + підписи)
 }
 
 /// Кампанія опитування здобувачів (внутрішня система забезпечення якості освіти).
@@ -1894,7 +2043,7 @@ model Survey {
   completions  SurveyCompletion[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("surveys")
 }
@@ -1908,7 +2057,7 @@ model SurveyQuestion {
   order    Int
   text     String
   type     SurveyQuestionType
-  required Boolean @default(true)
+  required Boolean            @default(true)
 
   /// Лінійна шкала (SCALE): межі та підписи країв.
   scaleMin      Int?    @map("scale_min")
@@ -1978,8 +2127,8 @@ model SurveyAnswer {
   studentId String?  @map("student_id")
   student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
-  ratingValue Int?     @map("rating_value") // RATING / SCALE
-  textValue   String?  @map("text_value")   // TEXT / PARAGRAPH
+  ratingValue Int?    @map("rating_value") // RATING / SCALE
+  textValue   String? @map("text_value") // TEXT / PARAGRAPH
 
   /// Обрані варіанти (UUID) для SINGLE_CHOICE / MULTI_CHOICE / DROPDOWN. Порожньо для решти.
   selectedOptionIds String[] @default([]) @map("selected_option_ids")
@@ -2013,7 +2162,7 @@ model StudentRatingBonus {
   updatedBy   User   @relation("RatingBonusUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([studentId, academicYear, semesterNumber])
   @@map("student_rating_bonuses")
@@ -2043,7 +2192,7 @@ model StudentSubgroup {
   assignedById String? @map("assigned_by_id")
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([curriculumComponentTermId, studentId])
   @@index([curriculumComponentTermId, subgroupNumber])
@@ -2054,9 +2203,9 @@ model StudentSubgroup {
 
 /// Статус присутності студента на занятті (за замовчуванням — відсутній).
 enum AttendanceStatus {
-  ABSENT  // Відсутній
+  ABSENT // Відсутній
   PRESENT // Присутній
-  LATE    // Запізнився
+  LATE // Запізнився
 }
 
 /// Одна фактична подія заняття = сторінка журналу на конкретну дату.
@@ -2097,7 +2246,7 @@ model LessonSession {
   records AttendanceRecord[]
 
   createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt      @map("updated_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at") // soft delete (аудит)
 
   @@unique([groupId, date, slotNumber, subgroupNumber])
@@ -2126,7 +2275,7 @@ model AttendanceRecord {
   comment String?          @db.VarChar(1000)
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([lessonSessionId, studentId])
   @@index([studentId])
@@ -2144,22 +2293,22 @@ model AttendanceRecord {
 model University {
   id           String  @id @default(uuid())
   universityId Int     @unique @map("university_id") // Код закладу (числовий)
-  code         String?                               // GUID закладу
+  code         String? // GUID закладу
 
   name        String?
   shortName   String? @map("short_name")
   nameEn      String? @map("name_en")
   shortNameEn String? @map("short_name_en")
-  edrpou      String?                                 // Ідент. код в ЄДРПОУ
+  edrpou      String? // Ідент. код в ЄДРПОУ
 
   registrationDate   DateTime? @map("registration_date")
   universityTypeName String?   @map("university_type_name")
   educationType      String?   @map("education_type")
-  juristicalType     String?   @map("juristical_type")  // Відокремлений структурний підрозділ
-  finansingType      String?   @map("finansing_type")   // Форма власності
-  governanceType     String?   @map("governance_type")  // Орган управління
-  orgPravForm        String?   @map("org_prav_form")     // Організаційно-правова форма
-  riskRank           String?   @map("risk_rank")         // Ступінь ризику
+  juristicalType     String?   @map("juristical_type") // Відокремлений структурний підрозділ
+  finansingType      String?   @map("finansing_type") // Форма власності
+  governanceType     String?   @map("governance_type") // Орган управління
+  orgPravForm        String?   @map("org_prav_form") // Організаційно-правова форма
+  riskRank           String?   @map("risk_rank") // Ступінь ризику
 
   isClosed            Boolean   @default(false) @map("is_closed")
   closeStatusTypeName String?   @map("close_status_type_name")
@@ -2185,23 +2334,23 @@ model University {
   webSite     String? @map("web_site")
 
   // Керівник
-  rectorFullName        String? @map("rector_full_name")
-  rectorLastName        String? @map("rector_last_name")
-  rectorFirstName       String? @map("rector_first_name")
-  rectorMiddleName      String? @map("rector_middle_name")
-  rectorFullNameGenCase String? @map("rector_full_name_gen_case")
-  rectorPosition        String? @map("rector_position")
-  rectorPhone           String? @map("rector_phone")
-  rectorEmail           String? @map("rector_email")
+  rectorFullName        String?   @map("rector_full_name")
+  rectorLastName        String?   @map("rector_last_name")
+  rectorFirstName       String?   @map("rector_first_name")
+  rectorMiddleName      String?   @map("rector_middle_name")
+  rectorFullNameGenCase String?   @map("rector_full_name_gen_case")
+  rectorPosition        String?   @map("rector_position")
+  rectorPhone           String?   @map("rector_phone")
+  rectorEmail           String?   @map("rector_email")
   rectorWorkDateStart   DateTime? @map("rector_work_date_start")
-  rectorWorkDateFinish   DateTime? @map("rector_work_date_finish")
+  rectorWorkDateFinish  DateTime? @map("rector_work_date_finish")
 
   /// Повна відповідь ЄДЕБО (для полів, не винесених в окремі колонки)
   raw Json?
 
   syncedAt  DateTime @map("synced_at")
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   // Recognition domain (back-relations — no new columns)
   creditRecognitionSources CreditRecognition[]
@@ -2216,27 +2365,27 @@ model University {
 
 /// Варіант підсумкової атестації (визначає шаблон і фінальний ОК).
 enum DiplomaVariant {
-  EXAM            // Кваліфікаційний іспит
-  EDKI            // ЄДКІ (єдиний державний кваліфікаційний іспит)
-  DIPLOMA_WORK    // Дипломна робота
+  EXAM // Кваліфікаційний іспит
+  EDKI // ЄДКІ (єдиний державний кваліфікаційний іспит)
+  DIPLOMA_WORK // Дипломна робота
   DIPLOMA_PROJECT // Дипломний проєкт
 }
 
 /// Тип рядка зведеної відомості (для рендеру таблиці §4.3 додатка).
 enum DiplomaComponentType {
-  REGULAR     // Обов'язковий ОК
-  ELECTIVE    // Вибірковий компонент (ВК)
+  REGULAR // Обов'язковий ОК
+  ELECTIVE // Вибірковий компонент (ВК)
   COURSE_WORK // Курсова робота (без коду/кредитів, лише оцінка)
-  PRACTICE    // Практика
+  PRACTICE // Практика
   ATTESTATION // Кваліфікаційна робота / проєкт / іспит / ЄДКІ
 }
 
 /// Підсумкова оцінка за шкалою закладу (двомовні підписи рахуються в сервісі).
 enum DiplomaGrade {
-  EXCELLENT    // Відмінно / Excellent
-  GOOD         // Добре / Good
+  EXCELLENT // Відмінно / Excellent
+  GOOD // Добре / Good
   SATISFACTORY // Задовільно / Satisfactory
-  PASSED       // Зараховано / Passed
+  PASSED // Зараховано / Passed
 }
 
 /// Стан диплома в нашій системі.
@@ -2259,23 +2408,23 @@ model DiplomaTemplate {
   addendumDocx Bytes? @map("addendum_docx")
 
   /// Назва кваліфікації та ступеня для шаблону (2 рядки, роздільно укр. / англ.).
-  qualificationNameUk  String? @map("qualification_name_uk")   // рядок 1, напр. "Фаховий молодший бакалавр "
-  qualificationNameUk2 String? @map("qualification_name_uk2")  // рядок 2, напр. "з комп'ютерних наук"
-  qualificationNameEn  String? @map("qualification_name_en")   // рядок 1 англ.
-  qualificationNameEn2 String? @map("qualification_name_en2")  // рядок 2 англ.
-  degreeNameUk         String? @map("degree_name_uk")          // напр. "Фаховий молодший бакалавр"
-  degreeNameEn         String? @map("degree_name_en")          // напр. "Professional Junior Bachelor"
+  qualificationNameUk  String? @map("qualification_name_uk") // рядок 1, напр. "Фаховий молодший бакалавр "
+  qualificationNameUk2 String? @map("qualification_name_uk2") // рядок 2, напр. "з комп'ютерних наук"
+  qualificationNameEn  String? @map("qualification_name_en") // рядок 1 англ.
+  qualificationNameEn2 String? @map("qualification_name_en2") // рядок 2 англ.
+  degreeNameUk         String? @map("degree_name_uk") // напр. "Фаховий молодший бакалавр"
+  degreeNameEn         String? @map("degree_name_en") // напр. "Professional Junior Bachelor"
 
   /// Рядок тривалості навчання для §7.1, напр. "01/09/2022-30/06/2026".
   studyPeriod String? @map("study_period")
 
   /// Акредитація (заповнюється вручну або підвантажується з ЄДЕБО).
-  accrCertNumber      String? @map("accr_cert_number")     // Номер сертифіката (напр. НД-IV №150)
-  accrCertSeries      String? @map("accr_cert_series")     // Серія сертифіката
-  accrCertDate        String? @map("accr_cert_date")       // Дата видачі сертифіката (напр. "09/06/2019")
-  accrCertEndDate     String? @map("accr_cert_end_date")   // Строк дії (рядок, напр. "2027-06-30")
-  accrProtocolNumber  String? @map("accr_protocol_number") // Номер протоколу акредитації
-  accrInstitutionName   String? @map("accr_institution_name")    // Орган акредитації укр.
+  accrCertNumber        String? @map("accr_cert_number") // Номер сертифіката (напр. НД-IV №150)
+  accrCertSeries        String? @map("accr_cert_series") // Серія сертифіката
+  accrCertDate          String? @map("accr_cert_date") // Дата видачі сертифіката (напр. "09/06/2019")
+  accrCertEndDate       String? @map("accr_cert_end_date") // Строк дії (рядок, напр. "2027-06-30")
+  accrProtocolNumber    String? @map("accr_protocol_number") // Номер протоколу акредитації
+  accrInstitutionName   String? @map("accr_institution_name") // Орган акредитації укр.
   accrInstitutionNameEn String? @map("accr_institution_name_en") // Орган акредитації англ.
 
   notes    String?
@@ -2285,7 +2434,7 @@ model DiplomaTemplate {
   diplomas   Diploma[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([specialtyCode])
   @@map("diploma_templates")
@@ -2297,7 +2446,7 @@ model DiplomaTemplateComponent {
   templateId String          @map("template_id")
   template   DiplomaTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
-  code        String?              // "ОК 1", "ВК 1", null для курсових
+  code        String? // "ОК 1", "ВК 1", null для курсових
   nameUk      String               @map("name_uk")
   nameEn      String?              @map("name_en")
   ects        Decimal?             @db.Decimal(5, 1) // null для курсових
@@ -2337,40 +2486,40 @@ model Diploma {
   template   DiplomaTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   // ── Особа (знімок з XML) ──
-  lastNameUk     String  @map("last_name_uk")
-  firstNameUk    String  @map("first_name_uk")
-  lastNameEn     String? @map("last_name_en")
-  firstNameEn    String? @map("first_name_en")
-  birthday       DateTime?
-  edeboPersonCode   String? @map("edebo_person_code")     // PersonCode (GUID)
-  personId          Int?    @map("person_id")             // код картки фіз. особи в ЄДЕБО (§1.4 додатка)
-  personEducationId Int?    @map("person_education_id")    // код картки навчання в ЄДЕБО
-  inn            String?
-  sexName        String? @map("sex_name")
+  lastNameUk        String    @map("last_name_uk")
+  firstNameUk       String    @map("first_name_uk")
+  lastNameEn        String?   @map("last_name_en")
+  firstNameEn       String?   @map("first_name_en")
+  birthday          DateTime?
+  edeboPersonCode   String?   @map("edebo_person_code") // PersonCode (GUID)
+  personId          Int?      @map("person_id") // код картки фіз. особи в ЄДЕБО (§1.4 додатка)
+  personEducationId Int?      @map("person_education_id") // код картки навчання в ЄДЕБО
+  inn               String?
+  sexName           String?   @map("sex_name")
 
   // ── Документ ──
   documentSeries String?   @map("document_series") // X26
   documentNumber String?   @map("document_number")
-  supplementId   Int?      @map("supplement_id")   // реєстр. номер додатка
+  supplementId   Int?      @map("supplement_id") // реєстр. номер додатка
   graduateDate   DateTime? @map("graduate_date")
   issueDate      DateTime? @map("issue_date")
 
   // ── Академічне (знімок) ──
-  specialityName    String? @map("speciality_name")
-  specialityNameEn  String? @map("speciality_name_en")
-  qualificationName String? @map("qualification_name")
-  studyProgramName  String? @map("study_program_name")
-  studyProgramNameEn String? @map("study_program_name_en")
-  studyGroupName    String? @map("study_group_name")
-  courseName        String? @map("course_name")
+  specialityName      String? @map("speciality_name")
+  specialityNameEn    String? @map("speciality_name_en")
+  qualificationName   String? @map("qualification_name")
+  studyProgramName    String? @map("study_program_name")
+  studyProgramNameEn  String? @map("study_program_name_en")
+  studyGroupName      String? @map("study_group_name")
+  courseName          String? @map("course_name")
   accreditationName   String? @map("accreditation_name")
   accreditationNameEn String? @map("accreditation_name_en")
 
   // ── Підпис / заклад (знімок) ──
-  bossFio              String? @map("boss_fio")     // Ірина ВАХОВИЧ
-  bossPost             String? @map("boss_post")    // Ректор
-  bossFioEn            String? @map("boss_fio_en")
-  bossPostEn           String? @map("boss_post_en")
+  bossFio               String? @map("boss_fio") // Ірина ВАХОВИЧ
+  bossPost              String? @map("boss_post") // Ректор
+  bossFioEn             String? @map("boss_fio_en")
+  bossPostEn            String? @map("boss_post_en")
   universityPrintName   String? @map("university_print_name")
   universityPrintNameEn String? @map("university_print_name_en")
 
@@ -2378,25 +2527,25 @@ model Diploma {
   educationFormName String? @map("education_form_name")
 
   // ── Документ про освіту — підстава для вступу (§6.2.2, з ЄДЕБО physPersons/documents) ──
-  entryDocumentUk          String?  @map("entry_document_uk")            // Опис документа укр.
-  entryDocumentEn          String?  @map("entry_document_en")            // Опис документа англ.
-  entryYearEnd             Int?     @map("entry_year_end")               // Рік закінчення поперед. освіти (резерв)
+  entryDocumentUk String? @map("entry_document_uk") // Опис документа укр.
+  entryDocumentEn String? @map("entry_document_en") // Опис документа англ.
+  entryYearEnd    Int?    @map("entry_year_end") // Рік закінчення поперед. освіти (резерв)
 
   // ── Період навчання §7.1 (зі Student.educationDateBegin/End, матч за personCodeU) ──
-  studyDateBegin           DateTime? @map("study_date_begin")
-  studyDateEnd             DateTime? @map("study_date_end")
+  studyDateBegin DateTime? @map("study_date_begin")
+  studyDateEnd   DateTime? @map("study_date_end")
 
   // ── Ручний ввід ──
-  qualificationWorkTitleUk String?  @map("qualification_work_title_uk")
-  qualificationWorkTitleEn String?  @map("qualification_work_title_en")
+  qualificationWorkTitleUk String?       @map("qualification_work_title_uk")
+  qualificationWorkTitleEn String?       @map("qualification_work_title_en")
   /// true = з відзнакою. Авто за §4.5 з можливістю override.
-  isHonors  Boolean       @default(false) @map("is_honors")
-  status    DiplomaStatus @default(DRAFT)
+  isHonors                 Boolean       @default(false) @map("is_honors")
+  status                   DiplomaStatus @default(DRAFT)
 
   components DiplomaComponent[]
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([batchId])
   @@index([templateId])
@@ -2443,13 +2592,13 @@ model SemesterGrade {
   /// Джерело оцінки: звичайна / перезарахована / академічна мобільність (для підпису в трансcripті)
   origin        GradeOrigin         @default(REGULAR) @map("origin")
 
-  previousAttemptId String?        @map("previous_attempt_id")
-  previousAttempt   SemesterGrade? @relation("RetakeChain", fields: [previousAttemptId], references: [id], onDelete: SetNull)
+  previousAttemptId String?         @map("previous_attempt_id")
+  previousAttempt   SemesterGrade?  @relation("RetakeChain", fields: [previousAttemptId], references: [id], onDelete: SetNull)
   nextAttempts      SemesterGrade[] @relation("RetakeChain")
 
   recordedById String   @map("recorded_by_id")
   recordedAt   DateTime @default(now()) @map("recorded_at")
-  updatedAt    DateTime @updatedAt      @map("updated_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   student                 Student                 @relation(fields: [studentId], references: [id], onDelete: Restrict)
   curriculumComponentTerm CurriculumComponentTerm @relation(fields: [curriculumComponentTermId], references: [id], onDelete: Restrict)
@@ -2471,14 +2620,14 @@ model SemesterGrade {
 
 /// Статус акту визнання результатів (спільний для обох модулів)
 enum RecognitionStatus {
-  DRAFT     // Чернетка — редагується, оцінки ще не згенеровані
+  DRAFT // Чернетка — редагується, оцінки ще не згенеровані
   CONFIRMED // Підтверджено — згенеровано SemesterGrade, редагування заблоковане
 }
 
 /// Підстава перезарахування (Наказ 510)
 enum CreditRecognitionType {
   PRIOR_EDUCATION // Документ про раніше здобуту освіту (п.6.7)
-  NON_FORMAL      // Неформальна/інформальна освіта (п.6.8, Наказ МОН №130)
+  NON_FORMAL // Неформальна/інформальна освіта (п.6.8, Наказ МОН №130)
 }
 
 /// Акт перезарахування освітніх компонентів і кредитів (Наказ 510 п.6.7/6.8)
@@ -2491,11 +2640,11 @@ model CreditRecognition {
   type   CreditRecognitionType
   status RecognitionStatus     @default(DRAFT)
 
-  sourceInstitutionName String    @map("source_institution_name") // вільний текст (в т.ч. іноземний/ПТНЗ)
-  sourceUniversityId    String?   @map("source_university_id")
+  sourceInstitutionName String      @map("source_institution_name") // вільний текст (в т.ч. іноземний/ПТНЗ)
+  sourceUniversityId    String?     @map("source_university_id")
   sourceUniversity      University? @relation(fields: [sourceUniversityId], references: [id], onDelete: SetNull)
-  sourceDocument        String?   @map("source_document")         // № / назва документа про освіту
-  sourceDocumentDate    DateTime? @map("source_document_date")
+  sourceDocument        String?     @map("source_document") // № / назва документа про освіту
+  sourceDocumentDate    DateTime?   @map("source_document_date")
 
   protocolNumber String?   @map("protocol_number") // рішення (екзам. комісія / навч. частина)
   protocolDate   DateTime? @map("protocol_date")
@@ -2506,7 +2655,7 @@ model CreditRecognition {
   notes String?
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   items CreditRecognitionItem[]
 
@@ -2541,7 +2690,7 @@ model CreditRecognitionItem {
 /// Напрям академічної мобільності
 enum MobilityDirection {
   OUTBOUND // Виїзна (наш здобувач у закладі-партнері)
-  INBOUND  // Вхідна (здобувач партнера в нас)
+  INBOUND // Вхідна (здобувач партнера в нас)
 }
 
 /// Акт академічної мобільності (Наказ 510 розд. VIII, Постанова КМУ №579)
@@ -2564,7 +2713,7 @@ model AcademicMobility {
 
   agreementNumber String?   @map("agreement_number") // договір про мобільність
   agreementDate   DateTime? @map("agreement_date")
-  protocolNumber  String?   @map("protocol_number")  // рішення про визнання результатів
+  protocolNumber  String?   @map("protocol_number") // рішення про визнання результатів
   protocolDate    DateTime? @map("protocol_date")
 
   decidedById String @map("decided_by_id")
@@ -2573,7 +2722,7 @@ model AcademicMobility {
   notes String?
 
   createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   items AcademicMobilityItem[]
 
@@ -2628,21 +2777,21 @@ model AdmissionCampaign {
 
   // ── Авто-реєстрація + частий ресинк (налаштування кампанії) ──
   /// Майстер-вимикач авто-реєстрації (статус 1 → 5) глобально для всіх активних КП.
-  autoRegisterEnabled     Boolean   @default(false) @map("auto_register_enabled")
+  autoRegisterEnabled            Boolean   @default(false) @map("auto_register_enabled")
   /// Автопроставляння номера справи (PersonalCode) під час авто-реєстрації.
-  autoCaseNumberEnabled   Boolean   @default(false) @map("auto_case_number_enabled")
+  autoCaseNumberEnabled          Boolean   @default(false) @map("auto_case_number_enabled")
   /// Частий ресинк заяв увімкнено (для коректної нумерації справ).
-  pollEnabled             Boolean   @default(false) @map("poll_enabled")
-  pollWindowStartHour     Int       @default(9)     @map("poll_window_start_hour")
-  pollWindowEndHour       Int       @default(18)    @map("poll_window_end_hour")
-  pollIntervalActiveSec   Int       @default(40)    @map("poll_interval_active_sec")
-  pollIntervalOffHoursSec Int       @default(3600)  @map("poll_interval_off_hours_sec")
+  pollEnabled                    Boolean   @default(false) @map("poll_enabled")
+  pollWindowStartHour            Int       @default(9) @map("poll_window_start_hour")
+  pollWindowEndHour              Int       @default(18) @map("poll_window_end_hour")
+  pollIntervalActiveSec          Int       @default(40) @map("poll_interval_active_sec")
+  pollIntervalOffHoursSec        Int       @default(3600) @map("poll_interval_off_hours_sec")
   /// Глобальний фолбек тексту «Час та місце проведення творчого конкурсу» (статус 5).
-  registrationDescryptionDefault String? @map("registration_descryption_default")
-  lastAutoPollAt          DateTime? @map("last_auto_poll_at")
+  registrationDescryptionDefault String?   @map("registration_descryption_default")
+  lastAutoPollAt                 DateTime? @map("last_auto_poll_at")
 
-  createdAt     DateTime                @default(now()) @map("created_at")
-  updatedAt     DateTime                @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("admission_campaigns")
 }
@@ -2658,18 +2807,18 @@ model AdmissionOffer {
   specialityName             String? @map("speciality_name")
   specializationName         String? @map("specialization_name")
   qualificationGroupName     String? @map("qualification_group_name") // освітній ступінь
-  educationBaseName          String? @map("education_base_name")      // основа вступу
+  educationBaseName          String? @map("education_base_name") // основа вступу
   educationFormName          String? @map("education_form_name")
   courseName                 String? @map("course_name")
-  offerTypeName              String? @map("offer_type_name")          // вид КП
+  offerTypeName              String? @map("offer_type_name") // вид КП
 
   // Обсяги держзамовлення / контракт
-  maxOrder      Int? @map("max_order")
-  budgetOrder   Int? @map("budget_order")   // поле `order` ЄДЕБО
-  minOrder      Int? @map("min_order")
-  totalOrder    Int? @map("total_order")
-  orderContract Int? @map("order_contract")
-  orderLicense  Int? @map("order_license")
+  maxOrder       Int?    @map("max_order")
+  budgetOrder    Int?    @map("budget_order") // поле `order` ЄДЕБО
+  minOrder       Int?    @map("min_order")
+  totalOrder     Int?    @map("total_order")
+  orderContract  Int?    @map("order_contract")
+  orderLicense   Int?    @map("order_license")
   educationPrice Int?    @map("education_price")
   currencyName   String? @map("currency_name")
 
@@ -2703,35 +2852,35 @@ model AdmissionApplication {
   personCodeU     String? @map("person_code_u") // псевдо-ключ (воронка / лінк до Student)
 
   // ── Звітні поля (зберігаються завжди, у т.ч. в архіві) ──
-  statusTypeId                 String?  @map("status_type_id")
-  statusTypeName               String?  @map("status_type_name")
-  konkursValue                 Decimal? @map("konkurs_value") @db.Decimal(6, 3)
-  requestPriority              Int?     @map("request_priority")
-  enrollPriority               Int?     @map("enroll_priority")
-  enrollLevel                  Int?     @map("enroll_level") // 0=контракт,1=бюджет,2=обидва
-  isEz                         Boolean? @map("is_ez")
-  isClaimForBudget             Boolean? @map("is_claim_for_budget")
-  isClaimForContract           Boolean? @map("is_claim_for_contract")
+  statusTypeId                        String?   @map("status_type_id")
+  statusTypeName                      String?   @map("status_type_name")
+  konkursValue                        Decimal?  @map("konkurs_value") @db.Decimal(6, 3)
+  requestPriority                     Int?      @map("request_priority")
+  enrollPriority                      Int?      @map("enroll_priority")
+  enrollLevel                         Int?      @map("enroll_level") // 0=контракт,1=бюджет,2=обидва
+  isEz                                Boolean?  @map("is_ez")
+  isClaimForBudget                    Boolean?  @map("is_claim_for_budget")
+  isClaimForContract                  Boolean?  @map("is_claim_for_contract")
   // Поточний стан заяви (для personRequest/update — щоб не затерти інші поля при зміні номера справи)
-  isGraduateOneYear                   Boolean? @map("is_graduate_one_year")
-  isAdditionalExam                    Boolean? @map("is_additional_exam")
-  isBudgetEducation                   Int?     @map("is_budget_education")
-  isAnotherBudgetAllowed              Boolean? @map("is_another_budget_allowed")
-  isSimiliarSpeciality                Boolean? @map("is_similiar_speciality")
-  isInterviewSuccess                  Boolean? @map("is_interview_success")
-  informationOriginalDocumentLocation Boolean? @map("information_original_document_location")
-  budgetRecommendationTypeId   Int?     @map("budget_recommendation_type_id")
-  contractRecommendationTypeId Int?     @map("contract_recommendation_type_id")
-  algRecommendationTypeId      Int?     @map("alg_recommendation_type_id")
-  isOriginalDocumentsAdded     Boolean? @map("is_original_documents_added")
-  isConfirmedContract          Boolean? @map("is_confirmed_contract")
-  isSignedDecision             Boolean? @map("is_signed_decision")
-  documentAwardTypeId          Int?     @map("document_award_type_id")
-  foreignTypeId                Int?     @map("foreign_type_id")
-  countryId                    Int?     @map("country_id")
-  orderOfEnrollmentId          Int?     @map("order_of_enrollment_id") // → зарахований
-  dateCreate                   DateTime? @map("date_create")
-  dateLastChange               DateTime? @map("date_last_change")
+  isGraduateOneYear                   Boolean?  @map("is_graduate_one_year")
+  isAdditionalExam                    Boolean?  @map("is_additional_exam")
+  isBudgetEducation                   Int?      @map("is_budget_education")
+  isAnotherBudgetAllowed              Boolean?  @map("is_another_budget_allowed")
+  isSimiliarSpeciality                Boolean?  @map("is_similiar_speciality")
+  isInterviewSuccess                  Boolean?  @map("is_interview_success")
+  informationOriginalDocumentLocation Boolean?  @map("information_original_document_location")
+  budgetRecommendationTypeId          Int?      @map("budget_recommendation_type_id")
+  contractRecommendationTypeId        Int?      @map("contract_recommendation_type_id")
+  algRecommendationTypeId             Int?      @map("alg_recommendation_type_id")
+  isOriginalDocumentsAdded            Boolean?  @map("is_original_documents_added")
+  isConfirmedContract                 Boolean?  @map("is_confirmed_contract")
+  isSignedDecision                    Boolean?  @map("is_signed_decision")
+  documentAwardTypeId                 Int?      @map("document_award_type_id")
+  foreignTypeId                       Int?      @map("foreign_type_id")
+  countryId                           Int?      @map("country_id")
+  orderOfEnrollmentId                 Int?      @map("order_of_enrollment_id") // → зарахований
+  dateCreate                          DateTime? @map("date_create")
+  dateLastChange                      DateTime? @map("date_last_change")
 
   // ── ПД (лише активна кампанія; NULL після архівації) ──
   fio             String?   @map("fio")

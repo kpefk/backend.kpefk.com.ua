@@ -210,6 +210,35 @@ function oppComponents(
 	return components.filter(c => !NON_OPP_SECTION_TYPES.has(c.sectionType))
 }
 
+/** Скільки кредитів здобувач набирає в блоці: maxSelections × середній обсяг альтернативи. */
+function blockSelectionEcts(block: NormElectiveBlockInput): number {
+	if (block.optionEcts.length === 0) return 0
+	const averageOption =
+		block.optionEcts.reduce((s, e) => s + e, 0) / block.optionEcts.length
+	return (
+		averageOption * Math.min(block.maxSelections, block.optionEcts.length)
+	)
+}
+
+/**
+ * Обсяг ОПП у кредитах ЄКТС. Вибірковий блок входить обсягом вибору, а не сумою
+ * всіх альтернатив: здобувач проходить лише обрані, тож кожна додана до блоку
+ * альтернатива інакше «роздувала» б план понад стандарт.
+ */
+function oppVolumeEcts(input: CurriculumNormInput): number {
+	const blockIds = new Set(input.electiveBlocks.map(b => b.id))
+	const outsideBlocks = oppComponents(input.components)
+		.filter(
+			c => c.electiveBlockId === null || !blockIds.has(c.electiveBlockId)
+		)
+		.reduce((s, c) => s + c.totalEcts, 0)
+	const blocks = input.electiveBlocks.reduce(
+		(s, b) => s + blockSelectionEcts(b),
+		0
+	)
+	return round2(outsideBlocks + blocks)
+}
+
 /** Нормативна тривалість навчання в роках, округлена вгору до півріччя. */
 function studyYears(studyDurationMonths: number): number {
 	return studyDurationMonths > 0 ? studyDurationMonths / 12 : 0
@@ -223,9 +252,7 @@ function studyYears(studyDurationMonths: number): number {
  */
 function checkTotalEcts(input: CurriculumNormInput): NormFinding[] {
 	const findings: NormFinding[] = []
-	const actual = round2(
-		oppComponents(input.components).reduce((s, c) => s + c.totalEcts, 0)
-	)
+	const actual = oppVolumeEcts(input)
 
 	if (Math.abs(actual - input.declaredTotalEcts) > 0.01) {
 		findings.push({
@@ -275,7 +302,7 @@ function checkTotalEcts(input: CurriculumNormInput): NormFinding[] {
 function checkElectiveShare(input: CurriculumNormInput): NormFinding[] {
 	const findings: NormFinding[] = []
 	const opp = oppComponents(input.components)
-	const totalEcts = opp.reduce((s, c) => s + c.totalEcts, 0)
+	const totalEcts = oppVolumeEcts(input)
 	if (totalEcts <= 0) return findings
 
 	// Обсяг вибору = скільки кредитів здобувач реально обирає. Для компонентів,
@@ -297,7 +324,7 @@ function checkElectiveShare(input: CurriculumNormInput): NormFinding[] {
 		const blockOffered = block.optionEcts.reduce((s, e) => s + e, 0)
 		const averageOption = blockOffered / block.optionEcts.length
 		const chosen = Math.min(block.maxSelections, block.optionEcts.length)
-		selectableEcts += averageOption * chosen
+		selectableEcts += blockSelectionEcts(block)
 		offeredEcts += blockOffered
 
 		if (

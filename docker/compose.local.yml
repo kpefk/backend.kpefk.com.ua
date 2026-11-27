@@ -1,0 +1,99 @@
+# ⚠️  ЛИШЕ ДЛЯ ЛОКАЛЬНОЇ ПЕРЕВІРКИ PRODUCTION-ОБРАЗУ. НЕ ДЛЯ PRODUCTION. ⚠️
+#
+# У production backend розгортається як Dokploy Application (Dockerfile), а
+# PostgreSQL і Redis — як Dokploy Databases (див. DEPLOYMENT.md). Цей файл
+# піднімає одноразові postgres/redis і backend-образ, щоб перевірити:
+# `migrate deploy` на чистій БД, healthcheck, graceful shutdown.
+#
+#   docker compose -f docker/compose.local.yml up --build -d --wait
+#   docker compose -f docker/compose.local.yml ps          # backend → healthy
+#   curl http://127.0.0.1:4000/health/ready
+#   docker compose -f docker/compose.local.yml down -v     # прибрати томи
+#
+# Файл свідомо лежить у docker/, а не в корені: compose читає `.env` з каталогу
+# compose-файлу для інтерполяції, а в корені лежить справжній `.env` із
+# секретами розробника — локальний стенд не повинен його торкатися.
+#
+# Усі значення нижче — placeholder'и для локального стенду, не секрети.
+# Зовнішні сервіси (SMTP, Google, ЄДЕБО) тут недоступні — на старт це не впливає.
+
+name: kpefk-backend-local
+
+services:
+    db:
+        image: postgres:17-alpine
+        environment:
+            POSTGRES_USER: kpefk
+            POSTGRES_PASSWORD: local-only-password
+            POSTGRES_DB: kpefk
+        volumes:
+            - db_local:/var/lib/postgresql/data
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U kpefk -d kpefk']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    redis:
+        image: redis:7-alpine
+        command: redis-server --requirepass local-only-redis
+        healthcheck:
+            test: ['CMD', 'redis-cli', '-a', 'local-only-redis', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    backend:
+        build:
+            context: ..
+        image: kpefk-backend:local
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        ports:
+            # Лише loopback і лише для локальної перевірки; у Dokploy порти не
+            # публікуються — маршрутизацію робить Traefik.
+            - 127.0.0.1:4000:4000
+        environment:
+            # test-тір: reCAPTCHA і записи в ЄДЕБО вимкнені, сильні секрети
+            # обов'язкові. Значення захардкоджене свідомо: `${NODE_ENV}` compose
+            # підставив би з оточення хоста (часто development).
+            NODE_ENV: test
+            APPLICATION_PORT: '4000'
+            APPLICATION_URL: http://localhost:4000
+            ALLOWED_ORIGIN: http://localhost:3000
+            TRUST_PROXY: '1'
+            COOKIES_SECRET: local-only-cookies-secret-0123456789abcdef
+            SESSION_SECRET: local-only-session-secret-0123456789abcdef
+            SESSION_NAME: session
+            SESSION_DOMAIN: localhost
+            SESSION_MAX_AGE: 30d
+            SESSION_HTTP_ONLY: 'true'
+            SESSION_SECURE: 'false'
+            SESSION_FOLDER: 'sessions-local:'
+            POSTGRES_URI: postgresql://kpefk:local-only-password@db:5432/kpefk
+            DATABASE_POOL_MAX: '5'
+            REDIS_HOST: redis
+            REDIS_PORT: '6379'
+            REDIS_PASSWORD: local-only-redis
+            MAIL_HOST: smtp.invalid
+            MAIL_PORT: '587'
+            MAIL_LOGIN: noreply@example.com
+            MAIL_PASSWORD: placeholder
+            GOOGLE_RECAPTCHA_SECRET_KEY: placeholder
+            GOOGLE_CLIENT_ID: placeholder
+            GOOGLE_CLIENT_SECRET: placeholder
+            GOOGLE_WORKSPACE_ADMIN: admin@example.com
+            GOOGLE_DRIVE_CLIENT_EMAIL: drive@example.com
+            GOOGLE_DRIVE_PRIVATE_KEY: placeholder
+            GOOGLE_DRIVE_FOLDER_ID: placeholder
+            EDEBO_CODE: '563'
+            EDBO_BASE_URL: http://edbo-proxy.invalid:8080/data/EDEBOWebApi
+            EDBO_APP_KEY: placeholder
+            EDBO_USER_LOGIN: placeholder
+            EDBO_USER_PASSWORD: placeholder
+
+volumes:
+    db_local:
