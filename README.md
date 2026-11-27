@@ -185,10 +185,9 @@ src/
 ```
 prisma/
 ├── schema.prisma           # Single source of truth for the database schema (68 models)
-├── seed.ts                 # Database seed script
 └── migrations/             # Prisma migration files
 .github/workflows/ci.yml    # CI: typecheck, lint, test, build
-prisma.config.ts            # Prisma config (schema path, seed command, datasource)
+prisma.config.ts            # Prisma config (schema path, migrations path, datasource)
 docker-compose.yml          # Starts PostgreSQL (port 5433) and Redis (port 6379)
 .env.example                # All required environment variables with descriptions
 ```
@@ -408,9 +407,8 @@ Other guarantees:
 - the event is written to `audit_logs` as `CREATE_FIRST_ADMINISTRATOR`;
 - `POST` is throttled to 5 requests/min, `status` to 20/min.
 
-`prisma db seed` only loads reference data (specialties and their standard ECTS
-volumes, educational programmes). It deliberately creates **no** users, so the
-setup route stays open after seeding.
+There is no seed script: reference data comes from the ЄДЕБО sync and in-app
+imports, and the first administrator is created through this setup route.
 
 ---
 
@@ -595,9 +593,6 @@ bunx prisma generate
 
 # Open Prisma Studio (local GUI)
 bunx prisma studio
-
-# Seed the database
-bunx prisma db seed
 ```
 
 **Rule:** every change to `schema.prisma` must be accompanied by a migration. Never edit schema without running `migrate dev` locally first.
@@ -702,7 +697,6 @@ bunx prisma migrate dev --name <name>   # Create migration
 bun run migrate:deploy                  # Apply migrations (production)
 bunx prisma generate                    # Regenerate client
 bunx prisma studio                      # Open GUI
-bunx prisma db seed                     # Seed database
 ```
 
 ---

@@ -31,7 +31,6 @@
     "lint:ci": "cross-env NODE_OPTIONS=--max-old-space-size=4096 eslint \"{src,apps,libs,test}/**/*.ts\" --max-warnings 0",
     "migrate:deploy": "prisma migrate deploy",
     "migrate:test": "cross-env NODE_ENV=test prisma migrate deploy",
-    "seed:test": "cross-env NODE_ENV=test prisma db seed",
     "tier:test:up": "docker compose --env-file .env.test --profile test up -d db-test redis-test",
     "tier:test:down": "docker compose --env-file .env.test --profile test stop db-test redis-test",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js",
