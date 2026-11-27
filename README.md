@@ -75,7 +75,7 @@ Every route requires authentication by default; see
 - **EDBO synchronization** — incremental daily cron sync + manual trigger endpoints (admin only); students, staff, study programs, university info
 - **Google Workspace / Drive / Classroom** — corporate email provisioning, file storage via service account
 - **Email** — SMTP delivery for 2FA codes, password reset, account verification (React Email templates)
-- **Health checks** — `GET /health` reporting PostgreSQL and Redis state for orchestrator probes
+- **Health checks** — `GET /health` (liveness) and `GET /health/ready` (PostgreSQL + Redis readiness)
 - **Startup config validation** — Zod schema; a missing or malformed variable aborts the boot
 
 ---
@@ -159,7 +159,7 @@ src/
 ├── academic-mobility/      # Academic mobility records
 ├── diploma/                # EDBO XML import, diploma + supplement generation
 ├── admissions/             # Admission campaign snapshots and reports
-├── health/                 # /health — PostgreSQL + Redis probes
+├── health/                 # /health (liveness), /health/ready (PostgreSQL + Redis)
 ├── edbo/
 │   ├── core/               # EdboService: HTTP client, OAuth token management
 │   ├── sync/               # EdboSyncService: incremental sync, SyncState, cron
@@ -247,7 +247,7 @@ before any database lookup.
 | File uploads (6 endpoints) | 20 / min |
 | Classroom photo proxy | 120 / min |
 | Classroom passport proxy | 60 / min |
-| `/health` | 300 / min |
+| `/health`, `/health/ready` | not throttled (`@SkipThrottle`) |
 
 Per-route overrides use `@Throttle()` alone — do **not** add
 `@UseGuards(ThrottlerGuard)` next to it, or the request is counted twice and the
@@ -703,51 +703,53 @@ bunx prisma studio                      # Open GUI
 
 ## Deployment
 
+Production runs on **Dokploy** from the `Dockerfile` in this repository — full
+step-by-step guide (PostgreSQL, Redis, edbo-proxy, env, DNS/HTTPS, migrations,
+backups, rollback, troubleshooting): **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+Readiness report and known limitations: [PRODUCTION_REPORT.md](PRODUCTION_REPORT.md).
+
 ### Continuous integration
 
-Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
-with four independent blocking jobs: **typecheck**, **lint**, **test**, **build**.
-A red job blocks the merge. Each job runs `bunx prisma generate` first — the
-`@prisma/client` types are generated and are not committed to the repository.
+Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+**typecheck**, **lint** (`lint:ci`, zero warnings), **test**, **build**,
+**migrations** (apply history to a clean PostgreSQL + drift check against
+`schema.prisma`) and **docker** (build the production image, start it with
+disposable PostgreSQL/Redis, wait for `healthy`, check `/health/ready`, assert
+graceful SIGTERM stop).
 
-### Release steps
-
-There is no deployment artifact (no Dockerfile) in this repository yet, so the
-steps below describe deploying the compiled output directly onto a host.
+### Container
 
 ```bash
-bun install --frozen-lockfile   # Reproducible install from bun.lock
-bunx prisma generate            # Generate the Prisma client
-bun run migrate:deploy          # Apply pending migrations (never `migrate dev`)
-bun run build                   # Compile to dist/
-bun run start:prod              # node dist/main
+docker build -t kpefk-backend .
+docker compose -f docker/compose.local.yml up -d --build --wait   # local verification only
 ```
+
+- The entrypoint runs `prisma migrate deploy` (never `migrate dev`/`db push`)
+  and then `exec node dist/main.js`; a failed migration stops the container.
+- Runs as non-root `node` under `tini`; `docker stop` → SIGTERM → graceful
+  shutdown (`app.enableShutdownHooks()`).
+- **Exactly one replica**: cron jobs have no cross-instance lock and the rate
+  limiter is in memory.
 
 ### Runtime requirements
 
 - **Environment variables are validated at startup** against the Zod schema in
-  [`src/config/env.validation.ts`](src/config/env.validation.ts). A missing or
-  malformed variable aborts the boot with an explicit message instead of
-  failing later on the first request that needs it.
+  [`src/config/env.validation.ts`](src/config/env.validation.ts). Production
+  requires `SESSION_SECURE=true`, which in turn requires `TRUST_PROXY>=1`
+  (TLS terminates at Traefik).
 - **PostgreSQL and Redis must be reachable.** Redis is required: the session
   store lives there, and the app intentionally fails fast without it.
-- **Send `SIGTERM` to stop.** `app.enableShutdownHooks()` is enabled, so Prisma
-  closes its connections and in-flight requests are drained. `SIGKILL` skips
-  this.
+- Logs are JSON in `test`/`production` (`LOG_LEVEL` sets the minimum level);
+  every response carries `X-Request-Id`.
 
-### Health check
+### Health checks
 
-`GET /health` is public and reports the state of both dependencies:
+Both endpoints are public and not rate limited:
 
-```bash
-curl http://localhost:4000/health
-```
-
-- `200` — all dependencies are up.
-- `503` — at least one is down; the JSON body names it.
-
-Point the orchestrator's liveness/readiness probe at this endpoint. It is rate
-limited at 300 requests per minute, well above normal probe frequency.
+| Endpoint | Purpose | Checks |
+|---|---|---|
+| `GET /health` | liveness (Docker `HEALTHCHECK`) | process only, no DB |
+| `GET /health/ready` | readiness / uptime monitoring | PostgreSQL `SELECT 1` + Redis `PING`, 1.5 s timeout each; `503` if any is down |
 
 ---
 
@@ -759,7 +761,7 @@ Swagger UI is generated from the controllers and their DTOs:
 http://localhost:4000/docs
 ```
 
-It is mounted **only when `NODE_ENV=development`**, so the full API surface is
+It is mounted in the `development` and `test` tiers only, so the full API surface is
 not exposed in production. To document a new endpoint, annotate it with
 `@ApiOperation` / `@ApiResponse` — there is no separate spec file to maintain.
 
