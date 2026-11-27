@@ -95,5 +95,12 @@ export const envSchema = z.looseObject({
 	EDBO_BASE_URL: z.url({ message: 'EDBO_BASE_URL має бути URL' }),
 	EDBO_APP_KEY: required('EDBO_APP_KEY'),
 	EDBO_USER_LOGIN: required('EDBO_USER_LOGIN'),
-	EDBO_USER_PASSWORD: required('EDBO_USER_PASSWORD')
+	EDBO_USER_PASSWORD: required('EDBO_USER_PASSWORD'),
+
+	// ── Інтеграція з VSTUP (CRM Вступ.Офіс) ──────────────────────────
+	/** Ключ для GET /admissions/integration/*; не задано — маршрути вимкнені. */
+	VSTUP_INTEGRATION_KEY: z
+		.string()
+		.min(32, 'VSTUP_INTEGRATION_KEY має бути не коротшим за 32 символи')
+		.optional()
 })

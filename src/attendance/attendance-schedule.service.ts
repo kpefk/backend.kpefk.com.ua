@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common'
 import type { Prisma, WeekParity } from '@prisma/client'
 
+import {
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { PrismaService } from '@/prisma/prisma.service'
+import { weekParityFrom, withinStoredPeriod } from '@/schedule/schedule-period'
+import { entryActiveOnDate, SATURDAY } from '@/schedule/schedule-saturday'
 
 import {
 	academicYearOf,
@@ -17,6 +23,8 @@ export interface ResolvedLesson {
 	scheduleEntryId: string
 	groupId: string
 	groupName: string
+	/** Зміна навчання групи — визначає час пари (Фаза 6). */
+	shift: number
 	academicYear: string
 	semesterNumber: number
 	curriculumComponentTermId: string
@@ -38,12 +46,17 @@ const ENTRY_INCLUDE = {
 		select: {
 			academicYear: true,
 			semesterNumber: true,
+			validFrom: true,
+			validTo: true,
 			groupId: true,
-			group: { select: { name: true } }
+			group: { select: { name: true, shift: true } }
 		}
 	},
 	curriculumComponentTerm: {
-		select: { component: { select: { code: true, name: true } } }
+		select: {
+			component: { select: { code: true, name: true } },
+			workingTerms: WORKING_OVERRIDES_ARGS
+		}
 	},
 	classroom: { select: { id: true, number: true, name: true } }
 } satisfies Prisma.ScheduleEntryInclude
@@ -93,6 +106,7 @@ export class AttendanceScheduleService {
 			const lesson = this.materialize(
 				entry,
 				ownSubs.get(entry.id),
+				date,
 				term,
 				dateParity
 			)
@@ -115,7 +129,13 @@ export class AttendanceScheduleService {
 			}
 		})
 		for (const sub of asReplacement) {
-			const lesson = this.materialize(sub.entry, sub, term, dateParity)
+			const lesson = this.materialize(
+				sub.entry,
+				sub,
+				date,
+				term,
+				dateParity
+			)
 			if (lesson) lessons.push(lesson)
 		}
 
@@ -150,6 +170,7 @@ export class AttendanceScheduleService {
 			const lesson = this.materialize(
 				entry,
 				subs.get(entry.id),
+				date,
 				term,
 				dateParity
 			)
@@ -169,7 +190,9 @@ export class AttendanceScheduleService {
 		dayEnd: Date
 	} | null {
 		const weekday = isoWeekday(date)
-		if (weekday > 5) return null // субота/неділя — занять немає
+		// Неділя — занять немає. Субота — додатковий день: там лише пари з
+		// прив'язкою до дат (dateFrom/dateTo), їх відсіює materialize.
+		if (weekday > SATURDAY) return null
 		const academicYear = academicYearOf(date)
 		const term = termOf(date)
 		const dateParity = weekParityOf(date, academicYear, term)
@@ -198,16 +221,26 @@ export class AttendanceScheduleService {
 		return new Map(subs.map(s => [s.entryId, s]))
 	}
 
-	/** Будує ResolvedLesson з урахуванням парності/семестру/заміни; null = не цей день. */
+	/** Будує ResolvedLesson з урахуванням періоду/парності/семестру/заміни; null = не цей день. */
 	private materialize(
 		entry: EntryRow,
 		sub: SubRow | undefined,
+		date: Date,
 		term: 1 | 2,
 		dateParity: WeekParity
 	): ResolvedLesson | null {
 		if (!semesterMatchesTerm(entry.schedule.semesterNumber, term))
 			return null
-		if (!entryVisibleOnDate(entry.weekParity, dateParity)) return null
+		// Заданий диспетчером період: поза ним занять немає, парність — від його
+		// початку. Без нього — типова парність від 1 вересня / 1 лютого, без меж,
+		// щоб журнал наявних розкладів не обрізався за орієнтовною кількістю тижнів.
+		if (!withinStoredPeriod(date, entry.schedule)) return null
+		const parity = entry.schedule.validFrom
+			? weekParityFrom(date, entry.schedule.validFrom)
+			: dateParity
+		if (!entryVisibleOnDate(entry.weekParity, parity)) return null
+		// Суботня пара діє лише у свої суботи (разова або «до кінця графіку»).
+		if (!entryActiveOnDate(entry, date)) return null
 		if (sub?.type === 'CANCELLED') return null
 
 		const isTeacherChange =
@@ -231,11 +264,15 @@ export class AttendanceScheduleService {
 			scheduleEntryId: entry.id,
 			groupId: entry.schedule.groupId,
 			groupName: entry.schedule.group.name,
+			shift: entry.schedule.group.shift,
 			academicYear: entry.schedule.academicYear,
 			semesterNumber: entry.schedule.semesterNumber,
 			curriculumComponentTermId: entry.curriculumComponentTermId,
 			componentCode: entry.curriculumComponentTerm.component.code,
-			subjectName: entry.curriculumComponentTerm.component.name,
+			subjectName: effectiveSubjectName(
+				entry.curriculumComponentTerm.component.name,
+				entry.curriculumComponentTerm.workingTerms
+			),
 			slotNumber,
 			weekParity: entry.weekParity,
 			subgroupNumber: entry.subgroupNumber,

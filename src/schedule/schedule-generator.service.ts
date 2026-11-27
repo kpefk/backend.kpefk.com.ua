@@ -1,50 +1,42 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common'
-import type { LessonType, Prisma, WeekParity } from '@prisma/client'
+import {
+	BadRequestException,
+	Injectable,
+	Logger,
+	NotFoundException
+} from '@nestjs/common'
+import type { LessonType, WeekParity } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
 import type {
+	EligibleGroupDto,
 	GenerateAllResultDto,
 	GenerateAllSchedulesDto,
 	GenerateScheduleDto,
 	GenerateScheduleResultDto
 } from './dto/schedule.dto'
+import { SATURDAY } from './schedule-saturday'
 import { ScheduleSettingsService } from './schedule-settings.service'
+import { toSnapshotEntries } from './schedule-snapshot'
+import { buildLessonDemand, type WorkloadTerm } from './schedule-workload'
 import {
-	DEFAULT_TEACHING_WEEKS,
-	HOURS_PER_LESSON,
 	LESSON_TYPE_LABELS,
-	SLOTS_PER_DAY,
+	MAX_SLOTS_PER_DAY,
+	toShift,
 	WORKING_DAYS
 } from './schedule.constants'
 import {
+	concurrentSemesterNumbers,
+	countCyclePairs,
 	expandParity,
+	lessonBudgetKey,
+	resolveSemesterForTerm,
 	resolveTeacher,
+	selectGroupsForGeneration,
 	SUBJECT_TEACHER_INCLUDE,
 	type SubjectTeacherRow
 } from './schedule.helpers'
 import { ScheduleService } from './schedule.service'
-
-// Поле годин у робочому терміні → тип заняття + (опційно) поле тижневих годин.
-const TYPE_HOUR_FIELDS = [
-	{
-		lessonType: 'LECTURE',
-		hoursField: 'lectureHours',
-		weeklyField: 'weeklyLectureHours'
-	},
-	{
-		lessonType: 'PRACTICE',
-		hoursField: 'practicalHours',
-		weeklyField: 'weeklyPracticalHours'
-	},
-	{ lessonType: 'LAB', hoursField: 'labHours', weeklyField: null },
-	{ lessonType: 'SEMINAR', hoursField: 'seminarHours', weeklyField: null },
-	{
-		lessonType: 'CONSULTATION',
-		hoursField: 'consultationHours',
-		weeklyField: null
-	}
-] as const
 
 /** Одне під-заняття всередині юніта (для підгруп — окреме на підгрупу). */
 interface SubLesson {
@@ -86,7 +78,7 @@ export class ScheduleGeneratorService {
 
 	public async generate(
 		dto: GenerateScheduleDto,
-		_userId: string
+		userId: string
 	): Promise<GenerateScheduleResultDto> {
 		const { groupId, academicYear, semesterNumber } = dto
 		const warnings: string[] = []
@@ -115,30 +107,19 @@ export class ScheduleGeneratorService {
 		if (!wc)
 			throw new NotFoundException('Робочий навчальний план не знайдено.')
 
-		// Ліміт пар на день за формою навчання (ТЗ §3.4). null = без обмеження
-		// (обмежено лише к-стю визначених слотів дзвінків).
+		// Ліміт пар на день за формою навчання (ТЗ §3.4). null = без обмеження,
+		// тобто обмежено лише кількістю визначених дзвінків — а не дефолтом
+		// денної форми, як було раніше.
 		const formLimit = await this.settingsService.maxPairsForForm(
 			wc.version.curriculum.educationForm
 		)
-		const maxPairs = formLimit ?? SLOTS_PER_DAY
+		const maxPairs = formLimit ?? MAX_SLOTS_PER_DAY
 
 		// ── Джерела даних ──────────────────────────────────────────────────────
-		const workingTerms =
-			await this.prisma.workingCurriculumComponentTerm.findMany({
-				where: {
-					workingCurriculumId,
-					componentTerm: { semesterNumber }
-				},
-				include: {
-					componentTerm: {
-						include: {
-							component: {
-								select: { name: true, orderIndex: true }
-							}
-						}
-					}
-				}
-			})
+		const workingTerms = await this.scheduleService.loadWorkloadTerms(
+			workingCurriculumId,
+			semesterNumber
+		)
 		if (workingTerms.length === 0) {
 			warnings.push(
 				`У РНП немає дисциплін для семестру ${semesterNumber}. Розклад порожній.`
@@ -151,7 +132,7 @@ export class ScheduleGeneratorService {
 				include: SUBJECT_TEACHER_INCLUDE
 			})
 
-		const teachingWeeks = await this.resolveTeachingWeeks(
+		const teachingWeeks = await this.scheduleService.resolveTeachingWeeks(
 			wc.versionId,
 			semesterNumber
 		)
@@ -184,41 +165,120 @@ export class ScheduleGeneratorService {
 			update: {},
 			select: { id: true }
 		})
+		// Знімок ДО будь-яких змін — для «Скасувати генерацію» (Фаза 2).
+		// Поза транзакцією свідомо: якщо генерація впаде далі, знімок уже є
+		// і диспетчер зможе відкотитись.
+		await this.saveSnapshot(schedule.id, userId)
+
+		// Закріплені заняття групи перегенерація не чіпає (Фаза 1). Суботні
+		// пари — ручні й прив'язані до дат, генератор їх не ставить і не видаляє.
 		await this.prisma.scheduleEntry.deleteMany({
-			where: { scheduleId: schedule.id }
+			where: {
+				scheduleId: schedule.id,
+				isLocked: false,
+				dayOfWeek: { not: SATURDAY }
+			}
 		})
 
 		// Зайнятість викладачів/аудиторій з ІНШИХ груп цього періоду.
 		const otherEntries = await this.prisma.scheduleEntry.findMany({
 			where: {
-				schedule: { academicYear, semesterNumber },
-				scheduleId: { not: schedule.id }
+				schedule: {
+					academicYear,
+					semesterNumber: {
+						in: concurrentSemesterNumbers(semesterNumber)
+					}
+				},
+				scheduleId: { not: schedule.id },
+				// Генератор розставляє лише Пн–Пт, суботня зайнятість йому не потрібна.
+				dayOfWeek: { not: SATURDAY }
 			},
 			select: {
 				dayOfWeek: true,
 				slotNumber: true,
 				weekParity: true,
 				teacherId: true,
-				classroomId: true
+				classroomId: true,
+				schedule: { select: { group: { select: { shift: true } } } }
+			}
+		})
+
+		const group = await this.prisma.group.findUnique({
+			where: { id: groupId },
+			select: { shift: true }
+		})
+
+		// Уцілілі закріплені заняття ЦІЄЇ групи: вони займають свої слоти
+		// і зменшують залишок годин, який ще треба розставити.
+		const lockedEntries = await this.prisma.scheduleEntry.findMany({
+			where: {
+				scheduleId: schedule.id,
+				isLocked: true,
+				dayOfWeek: { not: SATURDAY }
+			},
+			select: {
+				dayOfWeek: true,
+				slotNumber: true,
+				weekParity: true,
+				teacherId: true,
+				classroomId: true,
+				curriculumComponentTermId: true,
+				lessonType: true
 			}
 		})
 
 		const groupBusy = new Set<string>()
 		const teacherBusy = new Map<string, Set<string>>()
 		const classroomBusy = new Map<string, Set<string>>()
+		const dayLoad = new Map<number, number>(WORKING_DAYS.map(d => [d, 0]))
+
+		// Зміна групи, для якої генеруємо. Ключі зайнятості викладача й
+		// аудиторії містять зміну: пари різних змін не перетинаються в часі,
+		// тож не конкурують за ресурс (Фаза 6).
+		const ownShift = toShift(group?.shift)
 
 		for (const e of otherEntries) {
-			const keys = this.weekKeys(e.dayOfWeek, e.slotNumber, e.weekParity)
+			const keys = this.weekKeys(
+				e.dayOfWeek,
+				e.slotNumber,
+				e.weekParity,
+				toShift(e.schedule.group.shift)
+			)
 			if (e.teacherId) this.addKeys(teacherBusy, e.teacherId, keys)
 			if (e.classroomId) this.addKeys(classroomBusy, e.classroomId, keys)
 		}
 
+		// Закріплені заняття власної групи додатково блокують клітинку сітки
+		// (groupBusy) і враховуються в рівномірності розподілу по днях.
+		const lockedCells = new Set<string>()
+		for (const e of lockedEntries) {
+			const keys = this.weekKeys(
+				e.dayOfWeek,
+				e.slotNumber,
+				e.weekParity,
+				ownShift
+			)
+			this.addToSet(groupBusy, keys)
+			if (e.teacherId) this.addKeys(teacherBusy, e.teacherId, keys)
+			if (e.classroomId) this.addKeys(classroomBusy, e.classroomId, keys)
+
+			// Паралельні підгрупи ділять одну клітинку — рахуємо день один раз.
+			const cell = `${e.dayOfWeek}:${e.slotNumber}:${e.weekParity}`
+			if (!lockedCells.has(cell)) {
+				lockedCells.add(cell)
+				dayLoad.set(e.dayOfWeek, (dayLoad.get(e.dayOfWeek) ?? 0) + 1)
+			}
+		}
+
 		// ── Будуємо юніти ──────────────────────────────────────────────────────
+		const lockedBudget = countCyclePairs(lockedEntries)
 		const units = this.buildUnits(
 			workingTerms,
 			subjects,
 			groupId,
-			teachingWeeks
+			teachingWeeks,
+			lockedBudget,
+			warnings
 		)
 
 		// Щотижневі юніти важче розставити (потрібні обидва тижні) — спочатку.
@@ -229,7 +289,6 @@ export class ScheduleGeneratorService {
 
 		// ── Жадібна розстановка ────────────────────────────────────────────────
 		const planned: PlannedEntry[] = []
-		const dayLoad = new Map<number, number>(WORKING_DAYS.map(d => [d, 0]))
 
 		for (const unit of units) {
 			const placement = this.placeUnit(
@@ -239,7 +298,8 @@ export class ScheduleGeneratorService {
 				teacherBusy,
 				classroomBusy,
 				classrooms.map(c => c.id),
-				maxPairs
+				maxPairs,
+				ownShift
 			)
 			if (!placement) {
 				warnings.push(
@@ -251,7 +311,8 @@ export class ScheduleGeneratorService {
 			const keys = this.weekKeys(
 				placement.day,
 				placement.slot,
-				placement.parity
+				placement.parity,
+				ownShift
 			)
 			this.addToSet(groupBusy, keys)
 			dayLoad.set(placement.day, (dayLoad.get(placement.day) ?? 0) + 1)
@@ -317,23 +378,70 @@ export class ScheduleGeneratorService {
 		dto: GenerateAllSchedulesDto,
 		userId: string
 	): Promise<GenerateAllResultDto> {
-		const semesterPosition = dto.semesterNumber
-		const positionIndex = semesterPosition - 1
+		// DTO звужує semesterNumber до 1..2 (@Min(1) @Max(2)) — це позиція семестру
+		// в навчальному році, а не наскрізний номер.
+		const semesterPosition = dto.semesterNumber as 1 | 2
+
+		if (dto.groupIds?.length && dto.courses?.length) {
+			throw new BadRequestException(
+				'Оберіть або конкретні групи, або курси — але не одночасно.'
+			)
+		}
 
 		const eligible = await this.scheduleService.getEligibleGroups(
 			dto.academicYear
 		)
-		const targets = eligible.filter(
-			g =>
-				g.hasWorkingCurriculum &&
-				g.semesterNumbers.length > positionIndex
+		const { selected, missingGroupIds } = selectGroupsForGeneration(
+			eligible,
+			{ groupIds: dto.groupIds, courses: dto.courses }
 		)
 
 		const results: GenerateAllResultDto['results'] = []
+
+		// Наскрізний семестр визначаємо за парністю, а не за позицією в масиві:
+		// порядок semesterNumbers[] схема не гарантує.
+		const targets: (EligibleGroupDto & { actualSemester: number })[] = []
+		for (const g of selected) {
+			if (!g.hasWorkingCurriculum) {
+				results.push({
+					groupId: g.groupId,
+					groupName: g.groupName,
+					semesterNumber: 0,
+					entries: 0,
+					warnings: [
+						`Немає робочого навчального плану на ${dto.academicYear}.`
+					]
+				})
+				continue
+			}
+			const actualSemester = resolveSemesterForTerm(
+				g.semesterNumbers,
+				semesterPosition
+			)
+			if (actualSemester === null) {
+				results.push({
+					groupId: g.groupId,
+					groupName: g.groupName,
+					semesterNumber: 0,
+					entries: 0,
+					warnings: [
+						`У РНП немає ${semesterPosition === 1 ? 'осіннього' : 'весняного'} ` +
+							`семестру на ${dto.academicYear}.`
+					]
+				})
+				continue
+			}
+			targets.push({ ...g, actualSemester })
+		}
+
+		// Явно замовлені групи, яких немає серед доступних, мають бути видні
+		// диспетчеру — інакше він обрав 5 груп, отримав 3 і не розуміє чому.
+		results.push(...(await this.describeMissingGroups(missingGroupIds)))
+
 		let totalEntries = 0
 
 		for (const g of targets) {
-			const actualSemester = g.semesterNumbers[positionIndex]
+			const actualSemester = g.actualSemester
 			try {
 				const r = await this.generate(
 					{
@@ -368,7 +476,10 @@ export class ScheduleGeneratorService {
 
 		this.logger.log(
 			`generateAll year=${dto.academicYear} sem=${semesterPosition} (position): ` +
-				`${targets.length} груп, ${totalEntries} занять`
+				`${targets.length} груп, ${totalEntries} занять` +
+				(missingGroupIds.length > 0
+					? `, недоступних ${missingGroupIds.length}`
+					: '')
 		)
 
 		return {
@@ -380,106 +491,164 @@ export class ScheduleGeneratorService {
 		}
 	}
 
+	/**
+	 * Рядки результату для явно замовлених груп, яких немає серед доступних:
+	 * архівовані, без активної прив'язки до плану або з неіснуючим id.
+	 */
+	private async describeMissingGroups(
+		groupIds: string[]
+	): Promise<GenerateAllResultDto['results']> {
+		if (groupIds.length === 0) return []
+
+		const groups = await this.prisma.group.findMany({
+			where: { id: { in: groupIds } },
+			select: { id: true, name: true, archivedAt: true }
+		})
+		const byId = new Map(groups.map(g => [g.id, g]))
+
+		return groupIds.map(id => {
+			const group = byId.get(id)
+			return {
+				groupId: id,
+				groupName: group?.name ?? id,
+				semesterNumber: 0,
+				entries: 0,
+				warnings: [
+					group === undefined
+						? 'Групу не знайдено.'
+						: group.archivedAt !== null
+							? 'Групу заархівовано — розклад не складається.'
+							: 'Група не має активної прив’язки до навчального плану.'
+				]
+			}
+		})
+	}
+
+	// ── Snapshot (Фаза 2) ──────────────────────────────────────────────────────
+
+	/**
+	 * Зберігає стан розкладу ПЕРЕД генерацією — один знімок на розклад,
+	 * кожна нова генерація перезаписує попередній.
+	 */
+	private async saveSnapshot(
+		scheduleId: string,
+		userId: string
+	): Promise<void> {
+		const [current, entries] = await Promise.all([
+			this.prisma.schedule.findUnique({
+				where: { id: scheduleId },
+				select: { homeroomDayOfWeek: true, generatedAt: true }
+			}),
+			this.prisma.scheduleEntry.findMany({
+				where: { scheduleId },
+				select: {
+					dayOfWeek: true,
+					slotNumber: true,
+					weekParity: true,
+					lessonType: true,
+					subgroupNumber: true,
+					curriculumComponentTermId: true,
+					teacherId: true,
+					classroomId: true,
+					onlineUrl: true,
+					isLocked: true,
+					dateFrom: true,
+					dateTo: true
+				}
+			})
+		])
+
+		const data = {
+			entries: toSnapshotEntries(entries),
+			homeroomDayOfWeek: current?.homeroomDayOfWeek ?? null,
+			previousGeneratedAt: current?.generatedAt ?? null,
+			createdById: userId
+		}
+
+		await this.prisma.scheduleGenerationSnapshot.upsert({
+			where: { scheduleId },
+			create: { scheduleId, ...data },
+			update: data
+		})
+	}
+
 	// ── Units ──────────────────────────────────────────────────────────────────
 
 	private buildUnits(
-		workingTerms: Prisma.WorkingCurriculumComponentTermGetPayload<{
-			include: {
-				componentTerm: {
-					include: {
-						component: { select: { name: true; orderIndex: true } }
-					}
-				}
-			}
-		}>[],
+		workingTerms: readonly WorkloadTerm[],
 		subjects: SubjectTeacherRow[],
 		groupId: string,
-		teachingWeeks: number
+		teachingWeeks: number,
+		/** Пари циклу, вже зайняті закріпленими заняттями (Фаза 1). */
+		lockedBudget: ReadonlyMap<string, number>,
+		warnings: string[]
 	): PlacementUnit[] {
 		const units: PlacementUnit[] = []
 
-		for (const wt of workingTerms) {
-			const subjectName = wt.componentTerm.component.name
-			const subgroupCount = wt.subgroupCount >= 2 ? wt.subgroupCount : 1
+		// Норму рахує спільне ядро — те саме, з якого будується пул
+		// нерозставлених пар у конструкторі (Фаза 5).
+		for (const demand of buildLessonDemand(workingTerms, teachingWeeks)) {
+			const { componentTermId, lessonType, subjectName, subgroupCount } =
+				demand
 
-			for (const {
-				lessonType,
-				hoursField,
-				weeklyField
-			} of TYPE_HOUR_FIELDS) {
-				const hours = (wt[hoursField] as number | null) ?? 0
-				if (hours <= 0) continue
-
-				const weekly = weeklyField
-					? wt[weeklyField] !== null
-						? Number(wt[weeklyField])
-						: null
-					: null
-
-				const pairsPerCycle = this.pairsPerCycle(
-					weekly,
-					hours,
-					teachingWeeks
+			// Закріплені заняття вже покрили частину норми РНП (Фаза 1).
+			const locked =
+				lockedBudget.get(
+					lessonBudgetKey(componentTermId, lessonType)
+				) ?? 0
+			if (locked > demand.requiredPairs) {
+				warnings.push(
+					`Закріплених занять більше за норму РНП: ${subjectName} ` +
+						`(${LESSON_TYPE_LABELS[lessonType]}) — ${locked} з ${demand.requiredPairs} пар циклу.`
 				)
-				const fullCount = Math.floor(pairsPerCycle / 2)
-				const halfCount = pairsPerCycle % 2
+			}
+			const remainingPairs = Math.max(0, demand.requiredPairs - locked)
 
-				const buildSubLessons = (): SubLesson[] => {
-					const subLessons: SubLesson[] = []
-					for (let i = 0; i < subgroupCount; i++) {
-						const subgroupNumber = subgroupCount > 1 ? i + 1 : null
-						const teacher = resolveTeacher(
-							subjects,
-							wt.componentTermId,
-							groupId,
-							lessonType,
-							subgroupNumber
-						)
-						subLessons.push({
-							subgroupNumber,
-							teacherId: teacher?.id ?? null,
-							teacherMissing: !teacher
-						})
-					}
-					return subLessons
-				}
+			const fullCount = Math.floor(remainingPairs / 2)
+			const halfCount = remainingPairs % 2
+			if (fullCount === 0 && halfCount === 0) continue
 
-				for (let i = 0; i < fullCount; i++) {
-					units.push({
-						componentTermId: wt.componentTermId,
-						subjectName,
+			const buildSubLessons = (): SubLesson[] => {
+				const subLessons: SubLesson[] = []
+				for (let i = 0; i < subgroupCount; i++) {
+					const subgroupNumber = subgroupCount > 1 ? i + 1 : null
+					const teacher = resolveTeacher(
+						subjects,
+						componentTermId,
+						groupId,
 						lessonType,
-						isHalf: false,
-						subLessons: buildSubLessons()
+						subgroupNumber
+					)
+					subLessons.push({
+						subgroupNumber,
+						teacherId: teacher?.id ?? null,
+						teacherMissing: !teacher
 					})
 				}
-				if (halfCount) {
-					units.push({
-						componentTermId: wt.componentTermId,
-						subjectName,
-						lessonType,
-						isHalf: true,
-						subLessons: buildSubLessons()
-					})
-				}
+				return subLessons
+			}
+
+			for (let i = 0; i < fullCount; i++) {
+				units.push({
+					componentTermId,
+					subjectName,
+					lessonType,
+					isHalf: false,
+					subLessons: buildSubLessons()
+				})
+			}
+			if (halfCount) {
+				units.push({
+					componentTermId,
+					subjectName,
+					lessonType,
+					isHalf: true,
+					subLessons: buildSubLessons()
+				})
 			}
 		}
 
 		return units
-	}
-
-	/** Кількість пар у 2-тижневому циклі. */
-	private pairsPerCycle(
-		weeklyHours: number | null,
-		semesterHours: number,
-		weeks: number
-	): number {
-		if (weeklyHours && weeklyHours > 0)
-			return Math.max(1, Math.round(weeklyHours))
-		if (semesterHours <= 0) return 0
-		const totalPairs = Math.ceil(semesterHours / HOURS_PER_LESSON)
-		const perWeek = totalPairs / Math.max(1, weeks)
-		return Math.max(1, Math.round(perWeek * 2))
 	}
 
 	// ── Placement ───────────────────────────────────────────────────────────────
@@ -491,7 +660,9 @@ export class ScheduleGeneratorService {
 		teacherBusy: Map<string, Set<string>>,
 		classroomBusy: Map<string, Set<string>>,
 		classroomIds: string[],
-		maxPairs: number
+		maxPairs: number,
+		/** Зміна групи — входить у ключі зайнятості (Фаза 6). */
+		shift: number
 	): {
 		day: number
 		slot: number
@@ -517,12 +688,16 @@ export class ScheduleGeneratorService {
 			for (const day of days) {
 				for (let slot = 1; slot <= maxPairs; slot++) {
 					for (const parity of parityOptions) {
-						const keys = this.weekKeys(day, slot, parity)
+						const keys = this.weekKeys(day, slot, parity, shift)
 						if (!this.isFree(groupBusy, keys)) continue
 
 						if (pass === 'pack') {
 							const opposite = parity === 'ODD' ? 'EVEN' : 'ODD'
-							if (!groupBusy.has(`${day}:${slot}:${opposite}`))
+							if (
+								!groupBusy.has(
+									`${shift}:${day}:${slot}:${opposite}`
+								)
+							)
 								continue
 						}
 
@@ -577,8 +752,17 @@ export class ScheduleGeneratorService {
 
 	// ── Occupancy helpers ────────────────────────────────────────────────────────
 
-	private weekKeys(day: number, slot: number, parity: WeekParity): string[] {
-		return expandParity(parity).map(w => `${day}:${slot}:${w}`)
+	/**
+	 * Ключі зайнятості. Зміна входить у ключ, бо пари 1-ї та 2-ї змін
+	 * не перетинаються в часі (Фаза 6).
+	 */
+	private weekKeys(
+		day: number,
+		slot: number,
+		parity: WeekParity,
+		shift: number
+	): string[] {
+		return expandParity(parity).map(w => `${shift}:${day}:${slot}:${w}`)
 	}
 
 	private isFree(set: Set<string> | undefined, keys: string[]): boolean {
@@ -604,14 +788,4 @@ export class ScheduleGeneratorService {
 	}
 
 	// ── Teaching weeks ───────────────────────────────────────────────────────────
-
-	private async resolveTeachingWeeks(
-		versionId: string,
-		semesterNumber: number
-	): Promise<number> {
-		const count = await this.prisma.academicCalendarEntry.count({
-			where: { versionId, semesterNumber, weekType: 'INSTRUCTION' }
-		})
-		return count > 0 ? count : DEFAULT_TEACHING_WEEKS
-	}
 }

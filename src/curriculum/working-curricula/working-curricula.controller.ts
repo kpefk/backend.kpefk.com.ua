@@ -22,6 +22,7 @@ import { UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
+import { AddWorkingTermDto } from './dto/add-working-term.dto'
 import { CreateWorkingAssignmentDto } from './dto/create-working-assignment.dto'
 import { CreateWorkingCurriculumDto } from './dto/create-working-curriculum.dto'
 import { UpdateWorkingCurriculumDto } from './dto/update-working-curriculum.dto'
@@ -155,6 +156,25 @@ export class WorkingCurriculaController {
 	@Authorization(...WRITE_ROLES)
 	public initializeTerms(@Param('id') id: string) {
 		return this.workingCurriculaService.initializeTerms(id)
+	}
+
+	@ApiOperation({
+		summary: 'Додати семестр за РНП, якого немає в навчальному плані',
+		description:
+			'РНП щороку уточнює навчальний план (Наказ МОН №510, п. 5.14) — напр. ОНС на місці ОК9 ' +
+			'за змінами МОН. Затверджений план не змінюється; дозволено й для опублікованої версії.'
+	})
+	@ApiParam({ name: 'id', description: 'UUID робочого плану' })
+	@ApiResponse({ status: 201 })
+	@ApiResponse({
+		status: 400,
+		description:
+			'Семестр уже є в плані, не входить до РНП або компонент вибірковий'
+	})
+	@Post(':id/added-terms')
+	@Authorization(...WRITE_ROLES)
+	public addTerm(@Param('id') id: string, @Body() dto: AddWorkingTermDto) {
+		return this.workingCurriculaService.addTerm(id, dto)
 	}
 
 	@ApiOperation({

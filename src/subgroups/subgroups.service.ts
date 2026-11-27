@@ -4,6 +4,7 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 
+import { effectiveSubjectName } from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 import { ScheduleService } from '@/schedule/schedule.service'
@@ -47,6 +48,7 @@ export class SubgroupsService {
 				select: {
 					subgroupCount: true,
 					componentTermId: true,
+					displayName: true,
 					componentTerm: {
 						select: {
 							component: { select: { code: true, name: true } }
@@ -85,7 +87,10 @@ export class SubgroupsService {
 			return {
 				componentTermId: w.componentTermId,
 				componentCode: w.componentTerm.component.code,
-				componentName: w.componentTerm.component.name,
+				componentName: effectiveSubjectName(
+					w.componentTerm.component.name,
+					[w]
+				),
 				subgroupCount: w.subgroupCount,
 				assignedCounts: counts,
 				unassignedCount: Math.max(0, activeCount - assignedTotal)
@@ -247,6 +252,7 @@ export class SubgroupsService {
 			where: { workingCurriculumId, componentTermId },
 			select: {
 				subgroupCount: true,
+				displayName: true,
 				componentTerm: {
 					select: { component: { select: { name: true } } }
 				}
@@ -259,7 +265,10 @@ export class SubgroupsService {
 		}
 		return {
 			subgroupCount: Math.max(1, wt.subgroupCount),
-			componentName: wt.componentTerm.component.name
+			componentName: effectiveSubjectName(
+				wt.componentTerm.component.name,
+				[wt]
+			)
 		}
 	}
 

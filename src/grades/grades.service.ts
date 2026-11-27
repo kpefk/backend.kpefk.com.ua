@@ -16,6 +16,12 @@ import {
 } from '@prisma/client'
 
 import { AttendanceSummaryService } from '@/attendance/attendance-summary.service'
+import {
+	effectiveControlForm,
+	effectiveEcts,
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { resolveOwnStudentId } from '@/libs/common/own-student'
 import { PrismaService } from '@/prisma/prisma.service'
@@ -75,6 +81,7 @@ export class GradesService {
 				where: { id: dto.curriculumComponentTermId },
 				select: {
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					semesterNumber: true,
 					component: {
 						select: {
@@ -86,7 +93,9 @@ export class GradesService {
 				}
 			})
 
-		const controlForm = term.controlForm ?? TermControlForm.EXAM
+		const controlForm =
+			effectiveControlForm(term.controlForm, term.workingTerms) ??
+			TermControlForm.EXAM
 		const gradeScale = this.scaleService.scaleFromSectionType(
 			term.component.section.sectionType
 		)
@@ -165,7 +174,7 @@ export class GradesService {
 
 			return this.mapToDto(
 				created,
-				term.component.name,
+				effectiveSubjectName(term.component.name, term.workingTerms),
 				term.component.code,
 				term.semesterNumber
 			)
@@ -185,6 +194,7 @@ export class GradesService {
 				where: { id: dto.curriculumComponentTermId },
 				select: {
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					semesterNumber: true,
 					component: {
 						select: {
@@ -196,7 +206,9 @@ export class GradesService {
 				}
 			})
 
-		const controlForm = term.controlForm ?? TermControlForm.EXAM
+		const controlForm =
+			effectiveControlForm(term.controlForm, term.workingTerms) ??
+			TermControlForm.EXAM
 		const gradeScale = this.scaleService.scaleFromSectionType(
 			term.component.section.sectionType
 		)
@@ -249,7 +261,10 @@ export class GradesService {
 					results.push(
 						this.mapToDto(
 							updated,
-							term.component.name,
+							effectiveSubjectName(
+								term.component.name,
+								term.workingTerms
+							),
 							term.component.code,
 							term.semesterNumber
 						)
@@ -274,7 +289,10 @@ export class GradesService {
 					results.push(
 						this.mapToDto(
 							created,
-							term.component.name,
+							effectiveSubjectName(
+								term.component.name,
+								term.workingTerms
+							),
 							term.component.code,
 							term.semesterNumber
 						)
@@ -299,6 +317,7 @@ export class GradesService {
 					ects: true,
 					hours: true,
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					semesterNumber: true,
 					component: {
 						select: {
@@ -352,7 +371,10 @@ export class GradesService {
 				grade: g
 					? this.mapToDto(
 							g,
-							term.component.name,
+							effectiveSubjectName(
+								term.component.name,
+								term.workingTerms
+							),
 							term.component.code,
 							term.semesterNumber
 						)
@@ -363,11 +385,17 @@ export class GradesService {
 
 		return {
 			curriculumComponentTermId: componentTermId,
-			subjectName: term.component.name,
+			subjectName: effectiveSubjectName(
+				term.component.name,
+				term.workingTerms
+			),
 			componentCode: term.component.code,
-			controlForm: term.controlForm,
+			controlForm: effectiveControlForm(
+				term.controlForm,
+				term.workingTerms
+			),
 			gradeScale,
-			ects: Number(term.ects),
+			ects: effectiveEcts(term.ects, term.workingTerms),
 			totalHours: term.hours,
 			semesterNumber: term.semesterNumber,
 			students: sheetStudents
@@ -409,7 +437,8 @@ export class GradesService {
 					select: {
 						ects: true,
 						semesterNumber: true,
-						component: { select: { name: true, code: true } }
+						component: { select: { name: true, code: true } },
+						workingTerms: WORKING_OVERRIDES_ARGS
 					}
 				}
 			},
@@ -421,9 +450,15 @@ export class GradesService {
 
 		const transcriptGrades: StudentTranscriptGradeDto[] = grades.map(g => ({
 			id: g.id,
-			subjectName: g.curriculumComponentTerm.component.name,
+			subjectName: effectiveSubjectName(
+				g.curriculumComponentTerm.component.name,
+				g.curriculumComponentTerm.workingTerms
+			),
 			componentCode: g.curriculumComponentTerm.component.code,
-			ects: Number(g.curriculumComponentTerm.ects),
+			ects: effectiveEcts(
+				g.curriculumComponentTerm.ects,
+				g.curriculumComponentTerm.workingTerms
+			),
 			semesterNumber: g.curriculumComponentTerm.semesterNumber,
 			controlForm: g.controlForm,
 			gradeScale: g.gradeScale,
@@ -459,7 +494,8 @@ export class GradesService {
 				curriculumComponentTerm: {
 					select: {
 						semesterNumber: true,
-						component: { select: { name: true, code: true } }
+						component: { select: { name: true, code: true } },
+						workingTerms: WORKING_OVERRIDES_ARGS
 					}
 				}
 			},
@@ -469,7 +505,10 @@ export class GradesService {
 		return grades.map(g =>
 			this.mapToDto(
 				g,
-				g.curriculumComponentTerm.component.name,
+				effectiveSubjectName(
+					g.curriculumComponentTerm.component.name,
+					g.curriculumComponentTerm.workingTerms
+				),
 				g.curriculumComponentTerm.component.code,
 				g.curriculumComponentTerm.semesterNumber
 			)
@@ -502,6 +541,7 @@ export class GradesService {
 					curriculumComponentTerm: {
 						select: {
 							controlForm: true,
+							workingTerms: WORKING_OVERRIDES_ARGS,
 							semesterNumber: true,
 							component: {
 								select: {
@@ -517,10 +557,16 @@ export class GradesService {
 
 		return assignments.map(a => ({
 			curriculumComponentTermId: a.curriculumComponentTermId,
-			subjectName: a.curriculumComponentTerm.component.name,
+			subjectName: effectiveSubjectName(
+				a.curriculumComponentTerm.component.name,
+				a.curriculumComponentTerm.workingTerms
+			),
 			componentCode: a.curriculumComponentTerm.component.code,
 			semesterNumber: a.curriculumComponentTerm.semesterNumber,
-			controlForm: a.curriculumComponentTerm.controlForm,
+			controlForm: effectiveControlForm(
+				a.curriculumComponentTerm.controlForm,
+				a.curriculumComponentTerm.workingTerms
+			),
 			gradeScale: this.scaleService.scaleFromSectionType(
 				a.curriculumComponentTerm.component.section.sectionType
 			),
@@ -540,6 +586,7 @@ export class GradesService {
 				where: { id: componentTermId },
 				select: {
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					component: {
 						select: { section: { select: { sectionType: true } } }
 					}
@@ -554,7 +601,15 @@ export class GradesService {
 				? [TWELVE_POINT_MIN, TWELVE_POINT_MAX]
 				: [FIVE_POINT_MIN, FIVE_POINT_MAX]
 
-		return { gradeScale, min, max, controlForm: term.controlForm }
+		return {
+			gradeScale,
+			min,
+			max,
+			controlForm: effectiveControlForm(
+				term.controlForm,
+				term.workingTerms
+			)
+		}
 	}
 
 	// ── Helpers ────────────────────────────────────────────────────────────────
@@ -609,12 +664,15 @@ export class GradesService {
 			where: { id: input.curriculumComponentTermId },
 			select: {
 				controlForm: true,
+				workingTerms: WORKING_OVERRIDES_ARGS,
 				component: {
 					select: { section: { select: { sectionType: true } } }
 				}
 			}
 		})
-		const controlForm = term.controlForm ?? TermControlForm.EXAM
+		const controlForm =
+			effectiveControlForm(term.controlForm, term.workingTerms) ??
+			TermControlForm.EXAM
 		const gradeScale = this.scaleService.scaleFromSectionType(
 			term.component.section.sectionType
 		)

@@ -8,6 +8,10 @@ import type {
 	TermControlForm
 } from '@prisma/client'
 
+import {
+	effectiveControlForm,
+	effectiveSubjectName
+} from '@/curriculum/working-curricula/working-overrides'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { DiplomaSupervisionService } from './diploma-supervision.service'
@@ -236,7 +240,10 @@ export class TeacherLoadService {
 						: null,
 				componentId: wct.componentTerm.component.id,
 				componentCode: wct.componentTerm.component.code,
-				componentName: wct.componentTerm.component.name,
+				componentName: effectiveSubjectName(
+					wct.componentTerm.component.name,
+					[wct]
+				),
 				semesterNumber: wct.componentTerm.semesterNumber,
 				groupCount,
 				studentCount,
@@ -250,7 +257,10 @@ export class TeacherLoadService {
 				labMode: wct.labMode,
 				subgroupCount:
 					wct.subgroupCount ?? wct.componentTerm.subgroupCount ?? 1,
-				controlForm: wct.componentTerm.controlForm,
+				controlForm: effectiveControlForm(
+					wct.componentTerm.controlForm,
+					[wct]
+				),
 				examFormat: wct.examFormat,
 				controlWorksAuditoryCount: wct.controlWorksAuditoryCount,
 				controlWorksIndependentCount: wct.controlWorksIndependentCount,
@@ -281,25 +291,26 @@ export class TeacherLoadService {
 	 * підсумку кожного викладача. Масштабується на рівні одного робочого плану
 	 * (не всього навчального року), щоб уникнути подвійного підрахунку при агрегації
 	 * по кількох планах (`generateAllTeachersSummary`, `generateByTeacher`).
+	 *
+	 * Охоплює ВСІХ викладачів із реальними призначеннями в цьому плані — не лише тих,
+	 * хто вже є в `entries` через `wct.teacherId`. Викладач, який у цьому плані ЛИШЕ
+	 * керує дипломами (не відповідальний за жодний інший компонент), інакше ніколи б
+	 * не отримав рядка в entries і «зникав» би зі зведення його навантаження.
 	 */
 	private async applyDiplomaSupervisionHours(
 		entries: TeacherLoadEntryDto[],
 		workingCurriculumId: string
 	): Promise<void> {
-		const teacherIds = entries
-			.map(e => e.teacher?.id)
-			.filter((id): id is string => id !== undefined)
-		if (teacherIds.length === 0) return
-
 		const diplomaHoursByTeacher =
 			await this.diplomaSupervisionService.getTeachersDiplomaHoursByWorkingCurriculum(
-				teacherIds,
 				workingCurriculumId
 			)
 		if (diplomaHoursByTeacher.size === 0) return
 
+		const knownTeacherIds = new Set<string>()
 		for (const entry of entries) {
 			if (entry.teacher === null) continue
+			knownTeacherIds.add(entry.teacher.id)
 			const diplomaHours =
 				diplomaHoursByTeacher.get(entry.teacher.id) ?? 0
 			if (diplomaHours === 0) continue
@@ -317,11 +328,58 @@ export class TeacherLoadService {
 				)
 			}
 		}
+
+		const missingTeacherIds = [...diplomaHoursByTeacher.keys()].filter(
+			id => !knownTeacherIds.has(id)
+		)
+		if (missingTeacherIds.length === 0) return
+
+		const missingTeachers = await this.prisma.teacher.findMany({
+			where: { id: { in: missingTeacherIds } },
+			select: {
+				id: true,
+				firstName: true,
+				lastName: true,
+				middleName: true,
+				skillName: true,
+				positionName: true,
+				universityFacultyChairShortName: true,
+				universityFacultyChairFullName: true,
+				rate: true
+			}
+		})
+		for (const t of missingTeachers) {
+			const diplomaHours = diplomaHoursByTeacher.get(t.id) ?? 0
+			if (diplomaHours === 0) continue
+
+			const limit = teachingHoursLimit(t.rate.toNumber())
+			const teachingHoursExceeded = diplomaHours > limit
+			const warnings: string[] = []
+			if (teachingHoursExceeded) {
+				warnings.push(
+					`Перевищено ліміт навчального навантаження ${limit} год/рік ` +
+						`лише керівництвом дипломними роботами (Наказ МОН №686 п.20; ` +
+						`фактично: ${Math.round(diplomaHours)} год). Ст. 60 Закону №2745-VIII.`
+				)
+			}
+			entries.push({
+				teacher: this.teacherToSummary(t),
+				summary: {
+					totalTeachingHours: diplomaHours,
+					teachingHoursLimit: limit,
+					teachingHoursExceeded,
+					disciplineCount: 0,
+					warnings
+				},
+				components: []
+			})
+		}
 	}
 
 	/**
 	 * Повертає всі робочі плани на заданий навчальний рік, де вказаний викладач
-	 * є відповідальним хоча б за один компонент, і генерує зведене навантаження.
+	 * є відповідальним хоча б за один компонент АБО керує/консультує дипломну
+	 * роботу (`DiplomaSupervisionAssignment`), і генерує зведене навантаження.
 	 */
 	public async generateByTeacher(
 		teacherId: string,
@@ -332,8 +390,8 @@ export class TeacherLoadService {
 		})
 		if (!teacher) throw new NotFoundException('Викладача не знайдено.')
 
-		const wcIds = await this.prisma.workingCurriculumComponentTerm.findMany(
-			{
+		const [componentTermRows, diplomaRows] = await Promise.all([
+			this.prisma.workingCurriculumComponentTerm.findMany({
 				where: {
 					teacherId,
 					...(academicYear
@@ -342,11 +400,27 @@ export class TeacherLoadService {
 				},
 				select: { workingCurriculumId: true },
 				distinct: ['workingCurriculumId']
-			}
-		)
+			}),
+			// Викладач, який ЛИШЕ керує дипломами в плані (без wct.teacherId в
+			// жодному іншому компоненті), інакше ніколи б не потрапив у список планів.
+			this.prisma.diplomaSupervisionAssignment.findMany({
+				where: {
+					teacherId,
+					...(academicYear ? { academicYear } : {})
+				},
+				select: { workingCurriculumId: true },
+				distinct: ['workingCurriculumId']
+			})
+		])
+		const wcIds = [
+			...new Set([
+				...componentTermRows.map(r => r.workingCurriculumId),
+				...diplomaRows.map(r => r.workingCurriculumId)
+			])
+		]
 
 		const results = await Promise.all(
-			wcIds.map(({ workingCurriculumId }) =>
+			wcIds.map(workingCurriculumId =>
 				this.generateByWorkingCurriculum(workingCurriculumId)
 			)
 		)
@@ -384,16 +458,49 @@ export class TeacherLoadService {
 			teachingHoursLimit: 0,
 			teachingHoursExceeded: false,
 			disciplineCount: 0,
+			diplomaQuota: null,
+			diplomaHoursPlanned: 0,
+			diplomaHoursActual: 0,
+			diplomaReviewHours: 0,
 			plans: []
 		}
 		if (!teacher) return empty
 
+		// Квота/факт керівництва дипломами — лише коли задано конкретний рік (квота
+		// прив'язана до навчального року, а не до конкретного робочого плану).
+		const diplomaLoad = academicYear
+			? (
+					await this.diplomaSupervisionService.getDiplomaYearlyLoadByAcademicYear(
+						academicYear,
+						[teacher.id]
+					)
+				).get(teacher.id)
+			: undefined
+		const diplomaQuota = diplomaLoad?.quota ?? null
+		const diplomaHoursPlanned = diplomaLoad?.plannedHours ?? 0
+		const diplomaHoursActual = diplomaLoad?.actualHours ?? 0
+		const diplomaReviewHours = diplomaLoad?.reviewHours ?? 0
+		// Факт уже увійшов у суму планів нижче (applyDiplomaSupervisionHours на рівні
+		// кожного WC) — додаємо лише те, на що план перевищує вже врахований факт,
+		// а години рецензування (в WC не входять) — повністю.
+		const diplomaPlannedExtra =
+			Math.max(0, diplomaHoursPlanned - diplomaHoursActual) +
+			diplomaReviewHours
+
 		const loads = await this.generateByTeacher(teacher.id, academicYear)
 		if (loads.length === 0) {
+			const limit = teachingHoursLimit(teacher.rate.toNumber())
+			const total = diplomaPlannedExtra
 			return {
 				...empty,
 				teacher: this.teacherToSummary(teacher),
-				teachingHoursLimit: teachingHoursLimit(teacher.rate.toNumber())
+				teachingHoursLimit: limit,
+				totalTeachingHours: total,
+				teachingHoursExceeded: total > limit,
+				diplomaQuota,
+				diplomaHoursPlanned,
+				diplomaHoursActual,
+				diplomaReviewHours
 			}
 		}
 
@@ -422,6 +529,7 @@ export class TeacherLoadService {
 				components: entry.components
 			})
 		}
+		total += diplomaPlannedExtra
 
 		const rate = summary?.rate ?? teacher.rate.toNumber()
 		const limit = teachingHoursLimit(rate)
@@ -432,6 +540,10 @@ export class TeacherLoadService {
 			teachingHoursLimit: limit,
 			teachingHoursExceeded: total > limit,
 			disciplineCount: disciplines.size,
+			diplomaQuota,
+			diplomaHoursPlanned,
+			diplomaHoursActual,
+			diplomaReviewHours,
 			plans
 		}
 	}
@@ -485,16 +597,65 @@ export class TeacherLoadService {
 			}
 		}
 
-		const rows = [...acc.values()]
-			.map(a => {
+		// Квота керівництва дипломами (рахується на рік, Ст. 60 №2745-VIII, а не на
+		// окремий план) — доповнює факт, уже врахований вище через
+		// applyDiplomaSupervisionHours кожного плану.
+		const diplomaLoadByTeacher =
+			await this.diplomaSupervisionService.getDiplomaYearlyLoadByAcademicYear(
+				academicYear
+			)
+		// Викладач з оголошеною квотою, але без жодного іншого навантаження/реального
+		// призначення цього року, інакше не потрапив би в acc — квота «зникла» б.
+		const missingTeacherIds = [...diplomaLoadByTeacher.keys()].filter(
+			id => !acc.has(id)
+		)
+		if (missingTeacherIds.length > 0) {
+			const missingTeachers = await this.prisma.teacher.findMany({
+				where: { id: { in: missingTeacherIds } },
+				select: {
+					id: true,
+					firstName: true,
+					lastName: true,
+					middleName: true,
+					skillName: true,
+					positionName: true,
+					universityFacultyChairShortName: true,
+					universityFacultyChairFullName: true,
+					rate: true
+				}
+			})
+			for (const t of missingTeachers) {
+				acc.set(t.id, {
+					teacher: this.teacherToSummary(t),
+					hours: 0,
+					disciplines: new Set(),
+					wcIds: new Set()
+				})
+			}
+		}
+
+		const rows = [...acc.entries()]
+			.map(([teacherId, a]) => {
+				const diplomaLoad = diplomaLoadByTeacher.get(teacherId)
+				const plannedExtra = diplomaLoad
+					? Math.max(
+							0,
+							diplomaLoad.plannedHours - diplomaLoad.actualHours
+						) + diplomaLoad.reviewHours
+					: 0
+				const totalTeachingHours = a.hours + plannedExtra
 				const limit = teachingHoursLimit(a.teacher.rate)
 				return {
 					teacher: a.teacher,
-					totalTeachingHours: a.hours,
+					totalTeachingHours,
 					teachingHoursLimit: limit,
-					teachingHoursExceeded: a.hours > limit,
+					teachingHoursExceeded: totalTeachingHours > limit,
 					disciplineCount: a.disciplines.size,
-					workingCurriculumCount: a.wcIds.size
+					workingCurriculumCount: a.wcIds.size,
+					diplomaQuota: diplomaLoad?.quota ?? null,
+					diplomaHoursPlanned: diplomaLoad?.plannedHours ?? 0,
+					diplomaHoursActual: diplomaLoad?.actualHours ?? 0,
+					diplomaReviewHours: diplomaLoad?.reviewHours ?? 0
 				}
 			})
 			.sort((x, y) => y.totalTeachingHours - x.totalTeachingHours)

@@ -19,6 +19,11 @@ import {
 	WidthType
 } from 'docx'
 
+import {
+	effectiveControlForm,
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -96,6 +101,7 @@ export class VidomistService {
 				where: { id: componentTermId },
 				select: {
 					controlForm: true,
+					workingTerms: WORKING_OVERRIDES_ARGS,
 					semesterNumber: true,
 					hasCourseWork: true,
 					hasCourseProject: true,
@@ -139,7 +145,9 @@ export class VidomistService {
 		const gradeScale = this.scaleService.scaleFromSectionType(
 			term.component.section.sectionType
 		)
-		const controlForm = term.controlForm ?? TermControlForm.EXAM
+		const controlForm =
+			effectiveControlForm(term.controlForm, term.workingTerms) ??
+			TermControlForm.EXAM
 
 		const teacher =
 			await this.prisma.teacherLoadSubjectAssignment.findFirst({
@@ -228,7 +236,10 @@ export class VidomistService {
 			groupName: group.name,
 			specialtyCode: specialty.code,
 			specialtyName: specialty.name,
-			subjectName: term.component.name,
+			subjectName: effectiveSubjectName(
+				term.component.name,
+				term.workingTerms
+			),
 			semesterNumber: term.semesterNumber,
 			academicYear,
 			teacherName,

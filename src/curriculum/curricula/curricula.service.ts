@@ -3,11 +3,24 @@ import {
 	Injectable,
 	NotFoundException
 } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { CreateCurriculumDto } from './dto/create-curriculum.dto'
 import { UpdateCurriculumDto } from './dto/update-curriculum.dto'
+
+const VERSION_SUMMARY_SELECT = {
+	id: true,
+	versionNumber: true,
+	approvalDate: true,
+	approvalOrderNumber: true,
+	approvedBy: true,
+	isPublished: true,
+	publishedAt: true,
+	deprecatedAt: true,
+	createdAt: true
+} satisfies Prisma.CurriculumVersionSelect
 
 @Injectable()
 export class CurriculaService {
@@ -31,6 +44,11 @@ export class CurriculaService {
 						}
 					}
 				},
+				// Список показує «Остання версія» — без версій колонка завжди порожня
+				versions: {
+					orderBy: { versionNumber: 'desc' },
+					select: VERSION_SUMMARY_SELECT
+				},
 				_count: { select: { versions: true, groupAssignments: true } }
 			}
 		})
@@ -49,17 +67,7 @@ export class CurriculaService {
 				},
 				versions: {
 					orderBy: { versionNumber: 'desc' },
-					select: {
-						id: true,
-						versionNumber: true,
-						approvalDate: true,
-						approvalOrderNumber: true,
-						approvedBy: true,
-						isPublished: true,
-						publishedAt: true,
-						deprecatedAt: true,
-						createdAt: true
-					}
+					select: VERSION_SUMMARY_SELECT
 				},
 				_count: { select: { versions: true, groupAssignments: true } }
 			}

@@ -1,6 +1,7 @@
 import {
 	Body,
 	Controller,
+	Delete,
 	HttpCode,
 	HttpStatus,
 	Param,
@@ -63,5 +64,25 @@ export class WorkingComponentTermsController {
 		@Body() dto: UpdateWorkingComponentTermDto
 	) {
 		return this.workingCurriculaService.updateComponentTerm(id, dto)
+	}
+
+	@ApiOperation({
+		summary: 'Прибрати семестр, доданий РНП',
+		description:
+			'Лише для семестрів, яких немає в навчальному плані, і лише поки за ними ' +
+			'немає занять, оцінок чи навантаження.'
+	})
+	@ApiParam({
+		name: 'id',
+		description: 'UUID рядка WorkingCurriculumComponentTerm'
+	})
+	@ApiResponse({ status: 204 })
+	@ApiResponse({ status: 400 })
+	@ApiResponse({ status: 404 })
+	@Delete(':id/added-term')
+	@HttpCode(HttpStatus.NO_CONTENT)
+	@Authorization(...WRITE_ROLES)
+	public async removeAddedTerm(@Param('id') id: string): Promise<void> {
+		await this.workingCurriculaService.removeAddedTerm(id)
 	}
 }

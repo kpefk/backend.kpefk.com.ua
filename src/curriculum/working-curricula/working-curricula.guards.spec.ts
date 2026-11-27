@@ -34,7 +34,8 @@ function buildPrismaMock() {
 		workingCurriculumComponentTerm: {
 			aggregate: jest.fn(),
 			groupBy: jest.fn(),
-			upsert: jest.fn()
+			upsert: jest.fn(),
+			deleteMany: jest.fn()
 		},
 		groupWorkingCurriculumAssignment: {
 			findMany: jest.fn(),
@@ -45,7 +46,12 @@ function buildPrismaMock() {
 		group: { findUnique: jest.fn() },
 		curriculumVersion: { findUnique: jest.fn() },
 		groupCurriculumAssignment: { findUnique: jest.fn(), count: jest.fn() },
-		curriculumComponentTerm: { findUnique: jest.fn() }
+		curriculumComponentTerm: {
+			findUnique: jest.fn(),
+			deleteMany: jest.fn()
+		},
+		// delete() прибирає рядки РНП і додані ним семестри однією транзакцією.
+		$transaction: jest.fn((ops: unknown[]) => Promise.all(ops))
 	}
 }
 

@@ -2,6 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { SemesterGradeStatus } from '@prisma/client'
 import * as XLSX from 'xlsx'
 
+import {
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -63,7 +67,8 @@ export class RatingService {
 				gradeScale: true,
 				curriculumComponentTerm: {
 					select: {
-						component: { select: { name: true, code: true } }
+						component: { select: { name: true, code: true } },
+						workingTerms: WORKING_OVERRIDES_ARGS
 					}
 				}
 			},
@@ -94,7 +99,10 @@ export class RatingService {
 			students.map(s => {
 				const sGrades = gradesByStudent.get(s.id) ?? []
 				const disciplines = sGrades.map(g => ({
-					componentName: g.curriculumComponentTerm.component.name,
+					componentName: effectiveSubjectName(
+						g.curriculumComponentTerm.component.name,
+						g.curriculumComponentTerm.workingTerms
+					),
 					componentCode: g.curriculumComponentTerm.component.code,
 					grade: g.finalGrade!,
 					gradeScale: g.gradeScale,

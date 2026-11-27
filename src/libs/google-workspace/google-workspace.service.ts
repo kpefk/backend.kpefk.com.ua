@@ -141,11 +141,20 @@ function transliterate(text: string): string {
 
 // ── Сервіс ────────────────────────────────────────────────────────────────────
 
+/** Кореневий організаційний підрозділ, у який потрапляють усі студентські акаунти. */
+const STUDENTS_ORG_UNIT = '/Студенти'
+
 @Injectable()
 export class GoogleWorkspaceService {
 	private readonly logger = new Logger(GoogleWorkspaceService.name)
 	private readonly directory: admin_directory_v1.Admin
 	private readonly domain = 'kpefk.com.ua'
+
+	/**
+	 * Шляхи OU, існування яких уже підтверджено в цьому процесі.
+	 * Масове створення акаунтів однієї групи інакше б'є в orgunits.insert на кожного студента.
+	 */
+	private readonly ensuredOrgUnits = new Set<string>([STUDENTS_ORG_UNIT])
 
 	public constructor(private readonly configService: ConfigService) {
 		const auth = new google.auth.GoogleAuth({
@@ -162,7 +171,10 @@ export class GoogleWorkspaceService {
 					'GOOGLE_WORKSPACE_ADMIN'
 				)
 			},
-			scopes: ['https://www.googleapis.com/auth/admin.directory.user']
+			scopes: [
+				'https://www.googleapis.com/auth/admin.directory.user',
+				'https://www.googleapis.com/auth/admin.directory.orgunit'
+			]
 		})
 
 		this.directory = google.admin({ version: 'directory_v1', auth })
@@ -193,13 +205,17 @@ export class GoogleWorkspaceService {
 	 *
 	 * @param email — вже згенерована адреса (зберігається в БД до виклику)
 	 * @param student — дані для заповнення профілю
+	 * @param groupName — назва академічної групи; акаунт потрапляє у вкладений
+	 *        організаційний підрозділ `/Студенти/<назва>`. Якщо порожня — у `/Студенти`.
 	 */
 	public async provisionAccount(
 		email: string,
-		student: StudentEmailInput & { personFIO: string }
+		student: StudentEmailInput & { personFIO: string },
+		groupName?: string | null
 	): Promise<ProvisionResult> {
 		const { lastName, firstName } = this.parseFullName(student)
 		const password = this.generateTemporaryPassword()
+		const orgUnitPath = await this.ensureGroupOrgUnit(groupName)
 
 		try {
 			await this.directory.users.insert({
@@ -208,11 +224,13 @@ export class GoogleWorkspaceService {
 					name: { familyName: lastName, givenName: firstName },
 					password,
 					changePasswordAtNextLogin: true,
-					orgUnitPath: '/Студенти'
+					orgUnitPath
 				}
 			})
 
-			this.logger.log(`Provisioned workspace account: ${email}`)
+			this.logger.log(
+				`Provisioned workspace account: ${email} (${orgUnitPath})`
+			)
 			return { email, created: true, password }
 		} catch (error: unknown) {
 			const err = error as { code?: number; message?: string }
@@ -233,6 +251,41 @@ export class GoogleWorkspaceService {
 	}
 
 	/**
+	 * Переводить наявний акаунт в OU поточної групи (`/Студенти/<назва>`).
+	 * Викликається при переведенні на наступний курс, коли назва групи змінилась.
+	 *
+	 * Помилки Admin API не кидаються назовні — sync груп не має падати через
+	 * недоступний Workspace; акаунт лишається в попередньому OU.
+	 *
+	 * @returns `true`, якщо акаунт переміщено
+	 */
+	public async moveAccountToGroupOrgUnit(
+		email: string,
+		groupName: string | null
+	): Promise<boolean> {
+		const orgUnitPath = await this.ensureGroupOrgUnit(groupName)
+
+		try {
+			// patch, а не update: update — це PUT, який затирає решту профілю
+			await this.directory.users.patch({
+				userKey: email,
+				requestBody: { orgUnitPath }
+			})
+
+			this.logger.log(
+				`Moved workspace account ${email} to ${orgUnitPath}`
+			)
+			return true
+		} catch (error: unknown) {
+			const err = error as { code?: number; message?: string }
+			this.logger.error(
+				`Failed to move ${email} to ${orgUnitPath}: ${err?.message ?? String(error)}`
+			)
+			return false
+		}
+	}
+
+	/**
 	 * Перевіряє чи акаунт з таким email вже існує в домені.
 	 */
 	public async accountExists(email: string): Promise<boolean> {
@@ -242,6 +295,58 @@ export class GoogleWorkspaceService {
 		} catch {
 			return false
 		}
+	}
+
+	// ── Організаційні підрозділи ──────────────────────────────────────────────
+
+	/**
+	 * Гарантує наявність OU `/Студенти/<назва групи>` і повертає його шлях.
+	 *
+	 * Помилка створення OU не валить провіженінг: акаунт має бути створений
+	 * у будь-якому разі, тож падаємо назад на кореневий `/Студенти`,
+	 * звідки адміністратор може перемістити користувача вручну.
+	 */
+	private async ensureGroupOrgUnit(
+		groupName?: string | null
+	): Promise<string> {
+		const name = this.sanitizeOrgUnitName(groupName)
+		if (!name) return STUDENTS_ORG_UNIT
+
+		const path = `${STUDENTS_ORG_UNIT}/${name}`
+		if (this.ensuredOrgUnits.has(path)) return path
+
+		try {
+			await this.directory.orgunits.insert({
+				customerId: 'my_customer',
+				requestBody: {
+					name,
+					parentOrgUnitPath: STUDENTS_ORG_UNIT
+				}
+			})
+			this.logger.log(`Created org unit: ${path}`)
+		} catch (error: unknown) {
+			const err = error as { code?: number; message?: string }
+
+			// 409 = Entity already exists — очікуваний стан для вже наявної групи
+			if (err?.code !== 409) {
+				this.logger.error(
+					`Failed to ensure org unit ${path}: ${err?.message ?? String(error)}`
+				)
+				return STUDENTS_ORG_UNIT
+			}
+		}
+
+		this.ensuredOrgUnits.add(path)
+		return path
+	}
+
+	/**
+	 * Назва OU не може містити `/` — Admin API трактує його як роздільник шляху.
+	 * Решту символів (кирилиця, дефіси, цифри) Google приймає як є.
+	 */
+	private sanitizeOrgUnitName(groupName?: string | null): string | null {
+		const name = groupName?.replace(/\//g, '-').trim()
+		return name ? name : null
 	}
 
 	// ── Приватні утиліти ──────────────────────────────────────────────────────

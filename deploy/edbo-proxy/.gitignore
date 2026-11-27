@@ -1,0 +1,14 @@
+# Пропрієтарні бінарники ДП «Інфоресурс» — не комітимо і не пушимо в публічні реєстри.
+sc2pi.tar
+sc2pi.64.tar
+sc2piekc1i.tar
+
+# Криптографічні матеріали закладу. Key-6.dat — особистий ключ КЕП.
+key/
+
+certkey/*
+!certkey/.gitkeep
+
+# scp.ini містить KMInternalPassword відкритим текстом.
+config/scp.ini
+config/scp.cfg

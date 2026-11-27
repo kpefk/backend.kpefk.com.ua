@@ -5,7 +5,7 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { CurriculumVersion, UserRole } from '@prisma/client'
+import { CurriculumVersion, Prisma, UserRole } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -31,6 +31,25 @@ import { UpdateComponentDto } from './dto/update-component.dto'
 import { UpdateSectionDto } from './dto/update-section.dto'
 
 // ─── Immutability guard ───────────────────────────────────────────────────────
+
+/**
+ * Семестри, додані робочим навчальним планом, не належать затвердженому плану:
+ * їх не показуємо в перегляді плану, не перевіряємо нормами й не копіюємо.
+ */
+const PLAN_TERMS_ONLY = {
+	addedByWorkingCurriculumId: null
+} satisfies Prisma.CurriculumComponentTermWhereInput
+
+/** Семестр, доданий РНП, редагується лише через робочий навчальний план. */
+function assertPlanTerm(term: {
+	addedByWorkingCurriculumId: string | null
+}): void {
+	if (term.addedByWorkingCurriculumId !== null) {
+		throw new BadRequestException(
+			'Цей семестр додано робочим навчальним планом — змінюйте його в РНП.'
+		)
+	}
+}
 
 /**
  * Перевіряє, що версія плану ще не опублікована.
@@ -114,7 +133,10 @@ export class CurriculumVersionsService {
 						components: {
 							orderBy: { orderIndex: 'asc' },
 							include: {
-								terms: { orderBy: { semesterNumber: 'asc' } }
+								terms: {
+									where: PLAN_TERMS_ONLY,
+									orderBy: { semesterNumber: 'asc' }
+								}
 							}
 						}
 					}
@@ -144,7 +166,10 @@ export class CurriculumVersionsService {
 				include: {
 					component: {
 						include: {
-							terms: { orderBy: { semesterNumber: 'asc' } }
+							terms: {
+								where: PLAN_TERMS_ONLY,
+								orderBy: { semesterNumber: 'asc' }
+							}
 						}
 					}
 				},
@@ -356,6 +381,7 @@ export class CurriculumVersionsService {
 						components: {
 							include: {
 								terms: {
+									where: PLAN_TERMS_ONLY,
 									orderBy: { semesterNumber: 'asc' }
 								}
 							}
@@ -566,7 +592,9 @@ export class CurriculumVersionsService {
 				sections: {
 					include: {
 						electiveBlocks: true,
-						components: { include: { terms: true } }
+						components: {
+							include: { terms: { where: PLAN_TERMS_ONLY } }
+						}
 					}
 				},
 				timeBudgetEntries: true,
@@ -1218,7 +1246,7 @@ export class CurriculumVersionsService {
 
 		// Guard: sum of all term hours must not exceed component.totalHours
 		const siblings = await this.prisma.curriculumComponentTerm.findMany({
-			where: { componentId },
+			where: { componentId, ...PLAN_TERMS_ONLY },
 			select: { hours: true, ects: true }
 		})
 		const allocatedHours = siblings.reduce((sum, t) => sum + t.hours, 0)
@@ -1285,6 +1313,7 @@ export class CurriculumVersionsService {
 			}
 		})
 		if (!term) throw new NotFoundException('Розподіл не знайдено.')
+		assertPlanTerm(term)
 		assertDraft(term.component.section.version)
 
 		// Guard: only when hours or ECTS are being updated
@@ -1293,6 +1322,7 @@ export class CurriculumVersionsService {
 				{
 					where: {
 						componentId: term.componentId,
+						...PLAN_TERMS_ONLY,
 						NOT: { id: termId }
 					},
 					select: { hours: true, ects: true }
@@ -1377,6 +1407,7 @@ export class CurriculumVersionsService {
 			}
 		})
 		if (!term) throw new NotFoundException('Розподіл не знайдено.')
+		assertPlanTerm(term)
 		assertDraft(term.component.section.version)
 
 		return this.prisma.curriculumComponentTerm.delete({

@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { AttendanceStatus, UserRole } from '@prisma/client'
 
+import {
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { resolveOwnStudentId } from '@/libs/common/own-student'
 import { PrismaService } from '@/prisma/prisma.service'
@@ -40,7 +44,10 @@ export class AttendanceSummaryService {
 		const componentTerm =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
 				where: { id: componentTermId },
-				select: { component: { select: { name: true } } }
+				select: {
+					component: { select: { name: true } },
+					workingTerms: WORKING_OVERRIDES_ARGS
+				}
 			})
 
 		const lessonSessionIds = sessions.map(s => s.id)
@@ -54,7 +61,10 @@ export class AttendanceSummaryService {
 		if (lessonSessionIds.length === 0) {
 			return {
 				componentTermId,
-				subjectName: componentTerm.component.name,
+				subjectName: effectiveSubjectName(
+					componentTerm.component.name,
+					componentTerm.workingTerms
+				),
 				students: students.map(s => ({
 					studentId: s.id,
 					fullName: s.personFIO,
@@ -124,7 +134,10 @@ export class AttendanceSummaryService {
 
 		return {
 			componentTermId,
-			subjectName: componentTerm.component.name,
+			subjectName: effectiveSubjectName(
+				componentTerm.component.name,
+				componentTerm.workingTerms
+			),
 			students: result
 		}
 	}
@@ -161,7 +174,8 @@ export class AttendanceSummaryService {
 				curriculumComponentTermId: true,
 				curriculumComponentTerm: {
 					select: {
-						component: { select: { name: true, code: true } }
+						component: { select: { name: true, code: true } },
+						workingTerms: WORKING_OVERRIDES_ARGS
 					}
 				}
 			}
@@ -197,7 +211,10 @@ export class AttendanceSummaryService {
 			let entry = byTerm.get(termId)
 			if (!entry) {
 				entry = {
-					name: s.curriculumComponentTerm.component.name,
+					name: effectiveSubjectName(
+						s.curriculumComponentTerm.component.name,
+						s.curriculumComponentTerm.workingTerms
+					),
 					code: s.curriculumComponentTerm.component.code,
 					total: 0,
 					attended: 0,

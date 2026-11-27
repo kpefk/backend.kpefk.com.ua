@@ -18,6 +18,8 @@ import { IndividualPlansService } from './individual-plans/individual-plans.serv
 import { SpecialtiesController } from './specialties/specialties.controller'
 import { SpecialtiesService } from './specialties/specialties.service'
 import { DiplomaSupervisionService } from './teacher-load/diploma-supervision.service'
+import { TeacherLoadImportController } from './teacher-load/import/teacher-load-import.controller'
+import { TeacherLoadImportService } from './teacher-load/import/teacher-load-import.service'
 import { SubjectAssignmentsService } from './teacher-load/subject-assignments.service'
 import { TeacherLoadController } from './teacher-load/teacher-load.controller'
 import { TeacherLoadService } from './teacher-load/teacher-load.service'
@@ -37,7 +39,8 @@ import { WorkingCurriculaService } from './working-curricula/working-curricula.s
 		IndividualPlansController,
 		WorkingCurriculaController,
 		WorkingComponentTermsController,
-		TeacherLoadController
+		TeacherLoadController,
+		TeacherLoadImportController
 	],
 	providers: [
 		SpecialtiesService,
@@ -50,7 +53,8 @@ import { WorkingCurriculaService } from './working-curricula/working-curricula.s
 		WorkingCurriculaService,
 		TeacherLoadService,
 		SubjectAssignmentsService,
-		DiplomaSupervisionService
+		DiplomaSupervisionService,
+		TeacherLoadImportService
 	],
 	exports: [
 		SpecialtiesService,

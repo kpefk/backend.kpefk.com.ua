@@ -59,3 +59,11 @@ lerna-debug.log*
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+# scratch debug scripts
+/tmp
+
+# One-off diagnostic scripts
+/diag-*.js
+/diag-*.js.map
+/scripts-diag-*.js
+/scripts-diag-*.js.map

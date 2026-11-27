@@ -4,7 +4,7 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { type ComponentType } from '@prisma/client'
+import { type ComponentType, Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -14,6 +14,7 @@ import {
 	NORM_STATE_EXAM_MAX_COMMITTEE_SIZE
 } from '../teacher-load/teacher-load.constants'
 
+import { AddWorkingTermDto } from './dto/add-working-term.dto'
 import { CreateWorkingAssignmentDto } from './dto/create-working-assignment.dto'
 import { CreateWorkingCurriculumDto } from './dto/create-working-curriculum.dto'
 import { UpdateWorkingComponentTermDto } from './dto/update-working-component-term.dto'
@@ -368,8 +369,17 @@ export class WorkingCurriculaService {
 			)
 		}
 
-		// WorkingCurriculumComponentTerm has onDelete: Cascade → terms deleted automatically
-		await this.prisma.workingCurriculum.delete({ where: { id } })
+		// Рядки РНП видаляються каскадом, але семестри, додані цим РНП, посилаються
+		// на нього з Restrict — прибираємо їх явно, після рядків, що на них вказують.
+		await this.prisma.$transaction([
+			this.prisma.workingCurriculumComponentTerm.deleteMany({
+				where: { workingCurriculumId: id }
+			}),
+			this.prisma.curriculumComponentTerm.deleteMany({
+				where: { addedByWorkingCurriculumId: id }
+			}),
+			this.prisma.workingCurriculum.delete({ where: { id } })
+		])
 	}
 
 	// ── Component terms (hour breakdown) ────────────────────────────────────
@@ -403,6 +413,11 @@ export class WorkingCurriculaService {
 			await this.prisma.curriculumComponentTerm.findMany({
 				where: {
 					semesterNumber: { in: wc.semesterNumbers },
+					// Семестри, додані іншими РНП, до цього РНП не належать.
+					OR: [
+						{ addedByWorkingCurriculumId: null },
+						{ addedByWorkingCurriculumId: id }
+					],
 					component: {
 						section: { versionId: wc.versionId },
 						OR: [
@@ -553,6 +568,14 @@ export class WorkingCurriculaService {
 				// practiceDurationWeeks: undefined → не змінювати; null → очистити; number → встановити
 				...(dto.practiceDurationWeeks !== undefined && {
 					practiceDurationWeeks: dto.practiceDurationWeeks
+				}),
+				// Відхилення від плану: undefined → не змінювати; null → як у плані
+				...(dto.ects !== undefined && { ects: dto.ects }),
+				...(dto.controlForm !== undefined && {
+					controlForm: dto.controlForm
+				}),
+				...(dto.displayName !== undefined && {
+					displayName: dto.displayName?.trim() || null
 				})
 			},
 			include: {
@@ -675,6 +698,152 @@ export class WorkingCurriculaService {
 				...(dto.teacherId !== undefined && { teacherId: dto.teacherId })
 			}
 		})
+	}
+
+	// ── Семестри, додані РНП ──────────────────────────────────────────────────
+
+	/**
+	 * Додає семестр компонента, якого немає в затвердженому навчальному плані,
+	 * але який передбачає РНП (напр. ОНС на місці ОК9 за змінами МОН).
+	 *
+	 * Навчальний план не змінюється: семестр позначено як доданий цим РНП, тож
+	 * перегляд плану й нормативні перевірки його не бачать. Тому дозволено й для
+	 * опублікованої версії. Вибіркові компоненти сюди не входять — вони потрапляють
+	 * у РНП через вибір групи.
+	 */
+	public async addTerm(workingCurriculumId: string, dto: AddWorkingTermDto) {
+		const wc = await this.prisma.workingCurriculum.findUnique({
+			where: { id: workingCurriculumId }
+		})
+		if (!wc)
+			throw new NotFoundException('Робочий навчальний план не знайдено.')
+		if (wc.isApproved) {
+			throw new BadRequestException(
+				'Затверджений план не можна змінювати.'
+			)
+		}
+		if (!wc.semesterNumbers.includes(dto.semesterNumber)) {
+			throw new BadRequestException(
+				`Семестр ${dto.semesterNumber} не входить до цього РНП (${wc.semesterNumbers.join(', ')}).`
+			)
+		}
+
+		const component = await this.prisma.curriculumComponent.findUnique({
+			where: { id: dto.componentId },
+			select: {
+				electiveBlockId: true,
+				section: { select: { versionId: true } }
+			}
+		})
+		if (!component || component.section.versionId !== wc.versionId) {
+			throw new BadRequestException(
+				'Компонент не належить до навчального плану цього РНП.'
+			)
+		}
+		if (component.electiveBlockId !== null) {
+			throw new BadRequestException(
+				'Вибіркові компоненти потрапляють у РНП через вибір групи.'
+			)
+		}
+
+		const existing = await this.prisma.curriculumComponentTerm.findUnique({
+			where: {
+				componentId_semesterNumber: {
+					componentId: dto.componentId,
+					semesterNumber: dto.semesterNumber
+				}
+			},
+			select: { id: true }
+		})
+		if (existing) {
+			throw new BadRequestException(
+				`Семестр ${dto.semesterNumber} уже є в навчальному плані — ` +
+					'змініть рядок РНП замість додавання нового.'
+			)
+		}
+
+		const row = await this.prisma.$transaction(async tx => {
+			const term = await tx.curriculumComponentTerm.create({
+				data: {
+					componentId: dto.componentId,
+					semesterNumber: dto.semesterNumber,
+					ects: new Prisma.Decimal(dto.ects),
+					hours: dto.hours,
+					hoursPerWeek: dto.hoursPerWeek ?? null,
+					controlForm: dto.controlForm ?? null,
+					addedByWorkingCurriculumId: workingCurriculumId
+				}
+			})
+			return tx.workingCurriculumComponentTerm.create({
+				data: {
+					workingCurriculumId,
+					componentTermId: term.id,
+					displayName: dto.displayName?.trim() || null
+				}
+			})
+		})
+
+		this.logger.log(
+			`[addTerm] wc=${workingCurriculumId} component=${dto.componentId}: ` +
+				`семестр ${dto.semesterNumber} додано РНП`
+		)
+		return row
+	}
+
+	/**
+	 * Прибирає семестр, доданий РНП, разом із його рядком. Лише поки за ним немає
+	 * занять, оцінок чи навантаження — інакше БД не дасть видалити (FK Restrict).
+	 */
+	public async removeAddedTerm(workingTermId: string): Promise<void> {
+		const row = await this.prisma.workingCurriculumComponentTerm.findUnique(
+			{
+				where: { id: workingTermId },
+				select: {
+					workingCurriculumId: true,
+					componentTermId: true,
+					workingCurriculum: { select: { isApproved: true } },
+					componentTerm: {
+						select: { addedByWorkingCurriculumId: true }
+					}
+				}
+			}
+		)
+		if (!row)
+			throw new NotFoundException('Запис розподілу годин не знайдено.')
+		if (row.workingCurriculum.isApproved) {
+			throw new BadRequestException(
+				'Затверджений план не можна змінювати.'
+			)
+		}
+		if (
+			row.componentTerm.addedByWorkingCurriculumId !==
+			row.workingCurriculumId
+		) {
+			throw new BadRequestException(
+				'Видалити можна лише семестр, доданий цим РНП. Семестри навчального плану змінюються в плані.'
+			)
+		}
+
+		try {
+			await this.prisma.$transaction([
+				this.prisma.workingCurriculumComponentTerm.delete({
+					where: { id: workingTermId }
+				}),
+				this.prisma.curriculumComponentTerm.delete({
+					where: { id: row.componentTermId }
+				})
+			])
+		} catch (error) {
+			if (
+				error instanceof Prisma.PrismaClientKnownRequestError &&
+				error.code === 'P2003'
+			) {
+				throw new BadRequestException(
+					'За цим семестром уже є заняття, оцінки чи навантаження — видалити не можна.'
+				)
+			}
+			throw error
+		}
 	}
 
 	// ── Group working curriculum assignment ───────────────────────────────────

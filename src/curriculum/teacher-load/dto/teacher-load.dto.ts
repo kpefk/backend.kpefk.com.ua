@@ -122,6 +122,17 @@ export class MyTeacherLoadDto {
 	teachingHoursLimit!: number
 	teachingHoursExceeded!: boolean
 	disciplineCount!: number
+	/**
+	 * Квота керівництва дипломними роботами на рік (`DiplomaSupervisionQuota.maxSupervisions`),
+	 * null — квота не встановлена. Доступно лише коли задано `academicYear`.
+	 */
+	diplomaQuota!: number | null
+	/** Планові години керівництва дипломами: quota × 16 (п.20), доки факту менше за план. */
+	diplomaHoursPlanned!: number
+	/** Фактичні години керівництва дипломами — реальні призначення студентів (після березня). */
+	diplomaHoursActual!: number
+	/** Години рецензування кваліфікаційних робіт з тарифікації (п.20) — окремо від керівництва. */
+	diplomaReviewHours!: number
 	plans!: MyLoadPlanDto[]
 }
 
@@ -135,6 +146,14 @@ export class AllTeachersLoadRowDto {
 	disciplineCount!: number
 	/** Кількість робочих планів, у яких задіяний викладач */
 	workingCurriculumCount!: number
+	/** Квота керівництва дипломними роботами на рік, null — не встановлена. */
+	diplomaQuota!: number | null
+	/** Планові години керівництва дипломами: quota × 16 (п.20), доки факту менше за план. */
+	diplomaHoursPlanned!: number
+	/** Фактичні години керівництва дипломами — реальні призначення студентів (після березня). */
+	diplomaHoursActual!: number
+	/** Години рецензування кваліфікаційних робіт з тарифікації (п.20) — окремо від керівництва. */
+	diplomaReviewHours!: number
 }
 
 export class AllTeachersLoadDto {

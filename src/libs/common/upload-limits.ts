@@ -22,8 +22,17 @@ export const UPLOAD_LIMITS = {
 	classroomPassport: 20 * MB,
 	/** Навчальний план (.xls/.xlsx). */
 	curriculumImport: 10 * MB,
+	/** Тарифікаційний список викладачів (.xls/.xlsx). */
+	teacherLoadImport: 10 * MB,
 	/** Шаблон диплома (.docx для docxtemplater). */
 	diplomaTemplate: 20 * MB,
 	/** Вивантаження ODM XML з ЄДЕБО. */
 	diplomaImportXml: 20 * MB
 } as const
+
+/**
+ * Ліміт JSON-тіла фіксації імпорту тарифікації. DTO допускає до 10 000
+ * рішень (~130 Б кожне) плюс розкладки по підгрупах — ~1.5 МБ у найгіршому
+ * випадку; реальний файл коледжу дає ~150 КБ.
+ */
+export const TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT = 2 * MB

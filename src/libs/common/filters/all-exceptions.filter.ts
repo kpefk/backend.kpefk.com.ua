@@ -25,6 +25,32 @@ import type { Request, Response } from 'express'
 /** HttpStatus — enum; порівнюємо з числовим статусом як з number. */
 const SERVER_ERROR_FROM: number = HttpStatus.INTERNAL_SERVER_ERROR
 
+/**
+ * Клієнтська помилка Express-middleware у форматі http-errors (body-parser:
+ * 413 «request entity too large», 400 «invalid JSON»). Вона не HttpException,
+ * але `expose: true` означає, що статус і повідомлення безпечно віддати
+ * клієнту — інакше переповнене тіло виглядало б як 500 «внутрішня помилка».
+ */
+interface ExposedClientError {
+	status: number
+	message: string
+	expose: true
+}
+
+function isExposedClientError(e: unknown): e is ExposedClientError {
+	if (!(e instanceof Error)) return false
+	const { status, expose } = e as Error & {
+		status?: unknown
+		expose?: unknown
+	}
+	return (
+		expose === true &&
+		typeof status === 'number' &&
+		status >= 400 &&
+		status < SERVER_ERROR_FROM
+	)
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
 	private readonly logger = new Logger(AllExceptionsFilter.name)
@@ -40,6 +66,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
 			: HttpStatus.INTERNAL_SERVER_ERROR
 
 		const route = `${request.method} ${request.originalUrl}`
+
+		if (!isHttpException && isExposedClientError(exception)) {
+			this.logger.warn(
+				`${route} → ${exception.status} ${exception.message}`
+			)
+			if (response.headersSent) {
+				response.destroy()
+				return
+			}
+			response.status(exception.status).json({
+				statusCode: exception.status,
+				message: exception.message,
+				timestamp: new Date().toISOString(),
+				path: request.originalUrl
+			})
+			return
+		}
 
 		if (isHttpException) {
 			if (status >= SERVER_ERROR_FROM) {

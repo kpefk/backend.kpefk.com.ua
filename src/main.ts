@@ -8,6 +8,7 @@ import { NestFactory, Reflector } from '@nestjs/core'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { RedisStore } from 'connect-redis'
 import cookieParser from 'cookie-parser'
+import { json, type NextFunction, type Request, type Response } from 'express'
 import session from 'express-session'
 import helmet from 'helmet'
 import { createClient } from 'redis'
@@ -16,6 +17,7 @@ import { AppModule } from './app.module'
 import { APP_ENV, APP_POLICY } from './config/environment'
 import { AllExceptionsFilter } from './libs/common/filters/all-exceptions.filter'
 import { DecimalSerializerInterceptor } from './libs/common/interceptors/decimal-serializer.interceptor'
+import { TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT } from './libs/common/upload-limits'
 import { ms, StringValue } from './libs/common/utils/ms.util'
 import { parseBoolean } from './libs/common/utils/parse-boolean.util'
 
@@ -85,6 +87,26 @@ async function bootstrap() {
 	await redis.connect()
 
 	app.use(cookieParser(configService.getOrThrow<string>('COOKIES_SECRET')))
+
+	// Фіксація імпорту тарифікації несе рішення по всьому файлу (сотні-тисячі
+	// призначень) — це більше за глобальні 100 КБ. Ліміт піднято лише для цього
+	// маршруту; стандартний парсер Nest бачить уже прочитане тіло і пропускає його.
+	// Обгортка з іншим іменем обов'язкова: Nest НЕ реєструє глобальний парсер,
+	// якщо в стеку вже є функція з іменем `jsonParser` (ExpressAdapter.
+	// isMiddlewareApplied) — інакше решта маршрутів лишилася б без JSON-тіла.
+	const importCommitJsonParser = json({
+		limit: TEACHER_LOAD_IMPORT_COMMIT_BODY_LIMIT
+	})
+	app.use(
+		'/teacher-load/import/commit',
+		function teacherLoadImportCommitBody(
+			req: Request,
+			res: Response,
+			next: NextFunction
+		): void {
+			importCommitJsonParser(req, res, next)
+		}
+	)
 
 	app.useGlobalPipes(
 		new ValidationPipe({

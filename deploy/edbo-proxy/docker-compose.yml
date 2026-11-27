@@ -1,0 +1,74 @@
+# ЄДЕБО Proxy захисту — розгортання через Dokploy (Docker Compose).
+#
+# ⚠️ ОДИН ЕКЗЕМПЛЯР. Ключ Key-6.dat і SCPSerialNumber видаються під конкретну
+# інсталяцію. Два контейнери, підняті одночасно з тим самим ключем, — це два
+# підключення до ЄДЕБО з однієї реєстрації. Тому в Dokploy для цього сервісу
+# має бути стратегія перерозгортання `recreate` (спершу зупинити, потім
+# підняти), а НЕ rolling/blue-green.
+
+services:
+    edbo-proxy:
+        build:
+            context: .
+            dockerfile: Dockerfile
+            # Обов'язково: бінарник 32-бітний.
+            platforms:
+                - linux/386
+        image: edbo-proxy:local
+        container_name: edbo-proxy
+        restart: unless-stopped
+
+        # Gate2 публікуємо ТІЛЬКИ на loopback. У dev бекенд працює на хості
+        # (`bun run start:dev`), як і postgres/redis, тож дістати проксі він
+        # може лише через опублікований порт: IP контейнера з Windows-хоста
+        # не маршрутизується, а мережа compose ізольована.
+        #
+        # 127.0.0.1 у прив'язці принципове — без нього Docker відкрив би 8080
+        # на всіх інтерфейсах, тобто тунель у бойовий ЄДЕБО став би доступним
+        # ззовні машини.
+        #
+        # У production бекенд живе в Docker поруч і ходить на
+        # http://edbo-proxy:8080/data/EDEBOWebApi через спільну мережу —
+        # там публікація порту не потрібна (див. README, розділ Dokploy).
+        ports:
+            - '127.0.0.1:8080:8080'
+        expose:
+            - '8080'
+
+        volumes:
+            # Особистий ключ КЕП — саме в КОРІНЬ файлової системи. Так вимагає
+            # мануал («скопіювати в кореневу директорію Linux-системи (/)»),
+            # і звідти його читає km.fs.so. У certkey він НЕ потрібен.
+            - ./key/Key-6.dat:/Key-6.dat:ro
+            # Сертифікати: кореневі + шлюзу + закладу. Лише .cer.
+            - ./certkey:/home/proxy/certkey:ro
+            # Конфіг із паролем до ключа (KMInternalPassword) і KMInternalDevice.
+            - ./config/scp.ini:/home/proxy/scp.ini:ro
+            # Конфігурація шлюзів. Штатна версія з архіву вже містить потрібні
+            # Gate1/Gate2/Gate3 — монтуйте, лише якщо міняли адреси чи порти.
+            # - ./config/scp.cfg:/home/proxy/scp.cfg:ro
+
+        networks:
+            - edbo
+
+        logging:
+            driver: json-file
+            options:
+                max-size: '10m'
+                max-file: '3'
+
+networks:
+    edbo:
+        driver: bridge
+# ── Що має бути відкрито на хості (вихідні з'єднання) ────────────────────
+#
+#   edbo.gov.ua:9081   — Gate1 (EDBO)
+#   edbo.gov.ua:9082   — Gate2 (EDBO-SOAP) ← цим користується бекенд
+#   edbo.gov.ua:9089   — Gate3 (EDBO-HTTPS)
+#   edbo.gov.ua:9083, 9084 — резервні канали (див. мануал)
+#   csk.edbo.gov.ua:80 — OCSP і TSP (перевірка сертифікатів, мітки часу)
+#   94.45.137.13:9344  — віддалене керування з боку ДП «Інфоресурс»
+#   94.45.137.13:9341  — агент моніторингу ДП «Інфоресурс»
+#
+# Останні дві адреси беруться з scp.cfg (SCPRemoteControlAddress,
+# SCPMonitoringAgentAddress): проксі сам підключається до Інфоресурсу.
