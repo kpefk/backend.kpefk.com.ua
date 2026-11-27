@@ -48,8 +48,16 @@ describe('HealthController', () => {
 
 	it('обидва маршрути публічні', () => {
 		const reflector = new Reflector()
-		for (const handler of [controller.live, controller.ready]) {
-			expect(reflector.get<boolean>(IS_PUBLIC_KEY, handler)).toBe(true)
+		for (const name of ['live', 'ready'] as const) {
+			// Метадані декораторів живуть на самій функції-обробнику прототипу.
+			const handler: unknown = Object.getOwnPropertyDescriptor(
+				HealthController.prototype,
+				name
+			)?.value
+			expect(typeof handler).toBe('function')
+			expect(
+				reflector.get<boolean>(IS_PUBLIC_KEY, handler as () => unknown)
+			).toBe(true)
 		}
 	})
 })
