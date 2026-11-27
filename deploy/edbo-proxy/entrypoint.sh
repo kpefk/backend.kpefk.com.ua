@@ -19,9 +19,29 @@ set -eu
 PROXY_DIR=/home/proxy
 CERTKEY_DIR="$PROXY_DIR/certkey"
 KEY_FILE=/Key-6.dat
+DIST_ARCHIVE="${SC2PI_ARCHIVE:-/opt/sc2pi/sc2pi.tar}"
 
 log() { echo "[entrypoint] $*"; }
 fail() { echo "[entrypoint] ПОМИЛКА: $*" >&2; exit 1; }
+
+# ── Дистрибутив ──────────────────────────────────────────────────────────
+# Бінарники ІІТ не запікаються в образ (ліцензія + збірка з GitHub без них):
+# архів монтується read-only і розпаковується в /home/proxy на кожному старті
+# контейнера (writable layer, ~12 МБ). Файли, змонтовані окремо (scp.ini,
+# scp.cfg), з архіву НЕ розпаковуються — інакше tar спробував би перезаписати
+# read-only bind mount і впав би.
+if [ ! -x "$PROXY_DIR/sc2psd" ]; then
+	[ -f "$DIST_ARCHIVE" ] || fail "немає $DIST_ARCHIVE — змонтуйте дистрибутив sc2pi.tar (32-bit) read-only"
+	set --
+	for mounted in scp.ini scp.cfg; do
+		if [ -e "$PROXY_DIR/$mounted" ]; then
+			set -- "$@" "--exclude=$mounted"
+		fi
+	done
+	log "розпаковую дистрибутив $DIST_ARCHIVE"
+	tar xf "$DIST_ARCHIVE" -C "$PROXY_DIR" "$@" || fail "не вдалося розпакувати $DIST_ARCHIVE"
+	chmod +x "$PROXY_DIR/sc2psd" "$PROXY_DIR"/*.sh
+fi
 
 # ── Перевірки перед стартом ──────────────────────────────────────────────
 # Краще впасти тут із зрозумілим текстом, ніж мовчки піднятись без ключа

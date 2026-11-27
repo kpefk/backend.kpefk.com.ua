@@ -68,28 +68,69 @@ csk.edbo.gov.ua:80          # OCSP і TSP
 Останній рядок — не помилка: проксі сам підключається до Інфоресурсу
 (`SCPRemoteControlAddress`, `SCPMonitoringAgentAddress` у `scp.cfg`).
 
-## Збірка й запуск
+## Локальний запуск (розробка)
+
+> ⚠️ Локальний запуск з бойовим ключем — це **друге підключення** з тієї самої
+> реєстрації. Не тримайте локальний проксі увімкненим одночасно з production.
 
 ```bash
-docker compose build
-docker compose up -d
-docker compose logs -f
+cd deploy/edbo-proxy
+docker compose -f docker-compose.local.yml up -d --build
+docker compose -f docker-compose.local.yml logs -f
 ```
 
-Перевірка, що шлюз відповідає:
-
-```bash
-docker compose exec edbo-proxy busybox nc -z 127.0.0.1 8080 && echo OK
-```
+У бекенді: `EDBO_BASE_URL=http://localhost:8080/data/EDEBOWebApi`.
 
 ## Розгортання через Dokploy
 
-1. Тип застосунку — **Docker Compose**, шлях `deploy/edbo-proxy`.
-2. Файли `sc2pi.tar`, `certkey/`, `config/scp.ini` залийте на хост і змонтуйте
-   як volume — через репозиторій вони не їдуть.
-3. Стратегія перерозгортання — **recreate**, не rolling (див. нижче).
-4. Бекенд і проксі мають бути в одній Docker-мережі; у бекенді вкажіть
-   `EDBO_BASE_URL=http://edbo-proxy:8080/data/EDEBOWebApi`.
+Образ **не містить** бінарників ІІТ: `sc2pi.tar` монтується read-only і
+розпаковується entrypoint'ом на старті. Тому Dokploy збирає образ прямо з
+GitHub, а приватний реєстр не потрібен.
+
+### 1. Файли на хості Dokploy (одноразово, вручну)
+
+```bash
+sudo install -d -m 0700 -o root -g root /opt/kpefk/edbo-proxy/{key,certkey,config}
+# з робочої машини (scp/rsync по SSH), потім:
+sudo install -m 0600 sc2pi.tar        /opt/kpefk/edbo-proxy/sc2pi.tar
+sudo install -m 0600 Key-6.dat        /opt/kpefk/edbo-proxy/key/Key-6.dat
+sudo install -m 0600 config/scp.ini   /opt/kpefk/edbo-proxy/config/scp.ini
+sudo install -m 0644 certkey/*.cer    /opt/kpefk/edbo-proxy/certkey/
+```
+
+### 2. Compose у Dokploy
+
+| Поле | Значення |
+|---|---|
+| Тип | **Compose** → Docker Compose |
+| Provider | GitHub, репозиторій `backend.kpefk.com.ua` |
+| Branch | release-гілка (та сама, що й у бекенда) |
+| Compose Path | `./deploy/edbo-proxy/docker-compose.yml` |
+| Environment | `EDBO_PROXY_DIR=/opt/kpefk/edbo-proxy` |
+| Auto Deploy | **вимкнено** (лише ручний Deploy) |
+| Domains | **не додавати** — проксі не публікується назовні |
+
+`docker-compose.yml` підключає сервіс до зовнішньої мережі `dokploy-network`,
+де працює й backend-застосунок; порти на хост не публікуються.
+
+### 3. Бекенд
+
+У змінних backend-застосунку:
+
+```
+EDBO_BASE_URL=http://edbo-proxy:8080/data/EDEBOWebApi
+```
+
+Перевірка з контейнера бекенда (без запиту в ЄДЕБО — лише TCP-з'єднання):
+
+```bash
+docker exec <backend-container> node -e "require('net').connect(8080,'edbo-proxy').on('connect',()=>{console.log('OK');process.exit(0)}).on('error',e=>{console.error(e.message);process.exit(1)})"
+```
+
+### 4. Оновлення дистрибутива / ключа
+
+Замініть файл у `/opt/kpefk/edbo-proxy/…` → Dokploy → **Redeploy** цього
+Compose. Контейнер перестворюється (стоп → старт) і розпаковує архів заново.
 
 ## Обмеження, про які треба пам'ятати
 
@@ -105,7 +146,7 @@ docker compose exec edbo-proxy busybox nc -z 127.0.0.1 8080 && echo OK
 проксі перестане автентифікуватись — це воно; уточнюйте в Інфоресурсу,
 тел. (044) 290-18-11.
 
-**Ліцензійне.** Образ містить бінарники ІІТ — тільки приватний реєстр.
+**Ліцензійне.** Образ бінарників ІІТ не містить — вони лише в `sc2pi.tar` на хості. Не публікуйте сам архів і контейнер із розпакованим дистрибутивом (`docker commit`) у реєстри.
 
 ## Секрети
 

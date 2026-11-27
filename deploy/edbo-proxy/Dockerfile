@@ -29,12 +29,10 @@ WORKDIR /home/proxy
 # Шлях /home/proxy змінювати НЕ можна: він жорстко зашитий в osplm.ini
 # (Path=/home/proxy/certkey), який постачається всередині архіву.
 #
-# sc2pi.tar у репозиторій не комітиться — це пропрієтарні бінарники ІІТ.
-# Покладіть його поруч із Dockerfile перед збіркою (див. README).
-COPY sc2pi.tar /tmp/sc2pi.tar
-RUN tar xf /tmp/sc2pi.tar -C /home/proxy \
-	&& rm /tmp/sc2pi.tar \
-	&& chmod +x /home/proxy/sc2psd /home/proxy/*.sh
+# Пропрієтарні бінарники ІІТ (sc2pi.tar) в образ НЕ запікаються: архів
+# монтується read-only у /opt/sc2pi/sc2pi.tar і розпаковується entrypoint'ом
+# при старті контейнера. Так образ збирається з GitHub (Dokploy) без
+# пропрієтарних файлів у репозиторії й не потребує приватного реєстру.
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
