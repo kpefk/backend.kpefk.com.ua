@@ -13,6 +13,7 @@ import { JournalColumnsService } from './journal-columns.service'
 import { JournalFinalsService } from './journal-finals.service'
 import { JournalGridService } from './journal-grid.service'
 import { JournalService } from './journal.service'
+import { StudentJournalService } from './student-journal.service'
 
 @Module({
 	imports: [PrismaModule, UserModule],
@@ -26,6 +27,7 @@ import { JournalService } from './journal.service'
 		JournalAccessService,
 		JournalColumnsService,
 		JournalFinalsService,
+		StudentJournalService,
 		GroupAccessService
 	],
 	exports: [AttendanceSummaryService, JournalFinalsService]

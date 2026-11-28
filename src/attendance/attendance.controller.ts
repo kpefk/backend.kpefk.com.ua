@@ -49,11 +49,13 @@ import {
 	UpdateGradeSheetDto,
 	UpdateJournalColumnDto
 } from './dto/journal-grid.dto'
+import { MyJournalQueryDto } from './dto/my-journal.dto'
 import { JournalAccessService } from './journal-access.service'
 import { JournalColumnsService } from './journal-columns.service'
 import { JournalFinalsService } from './journal-finals.service'
 import { JournalGridService } from './journal-grid.service'
 import { JournalService } from './journal.service'
+import { StudentJournalService } from './student-journal.service'
 
 const DOCX_MIME =
 	'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -70,7 +72,8 @@ export class AttendanceController {
 		private readonly gridService: JournalGridService,
 		private readonly journalAccess: JournalAccessService,
 		private readonly columnsService: JournalColumnsService,
-		private readonly finalsService: JournalFinalsService
+		private readonly finalsService: JournalFinalsService,
+		private readonly studentJournal: StudentJournalService
 	) {}
 
 	@ApiOperation({ summary: 'Заняття на дату (для викладача — власні)' })
@@ -405,6 +408,21 @@ export class AttendanceController {
 			dto.reason,
 			this.actor(userId, role)
 		)
+	}
+
+	@ApiOperation({
+		summary:
+			'Мої оцінки (студент): заняття, атестації й закриті відомості за навчальний рік'
+	})
+	// Route-level ролі перекривають class-level: лише STUDENT; studentId — з облікового запису.
+	@Authorization(UserRole.STUDENT)
+	@Get('my-journal')
+	@HttpCode(HttpStatus.OK)
+	public getMyJournal(
+		@Query() query: MyJournalQueryDto,
+		@Authorized('id') userId: string
+	) {
+		return this.studentJournal.getMyJournal(userId, query.academicYear)
 	}
 
 	private actor(userId: string, role: UserRole): Actor {
