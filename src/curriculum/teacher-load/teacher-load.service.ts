@@ -802,7 +802,7 @@ export class TeacherLoadService {
 		// Множники узгоджені з generate() призначень:
 		//  • поділ на підгрупи (≥2) множить ВСІ види занять (кожна підгрупа окремо);
 		//  • практики/лаб додатково ×groupCount у режимі PER_GROUP;
-		//  • лекції/семінари/консультації/СПРС поза підгрупами — потокові (×1).
+		//  • лекції/семінари поза підгрупами — потокові (×1).
 		const sub = subgroupCount >= 2 ? subgroupCount : 1
 		const practiceMul =
 			(practiceMode === 'PER_GROUP' ? groupCount : 1) * sub
@@ -810,8 +810,10 @@ export class TeacherLoadService {
 		const practicalLabTotal = practical * practiceMul + lab * labMul
 		const lectureTotal = lecture * sub
 		const seminarTotal = seminar * sub
-		const independentTotal = independent * sub
-		const examPrepTotal = examPrep * sub
+		// СПРС і семестрові консультації РНП — обсяг роботи здобувача, а не викладача
+		// (у тарифікації їх немає). У hoursPerGroup лишаються довідково, у суми не входять.
+		const independentTotal = 0
+		const examPrepTotal = 0
 
 		// Заліки/екзамени/контрольні/консультації перед контролем (Наказ МОН №686,
 		// п.10/11/12/14/16) — не множаться на підгрупи, формула вже враховує

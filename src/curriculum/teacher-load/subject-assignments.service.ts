@@ -54,6 +54,12 @@ import {
 // ─── Prisma includes ──────────────────────────────────────────────────────────
 
 /** Поля викладача, необхідні для TeacherRefDto */
+/**
+ * Види занять, що є обсягом роботи здобувача, а не навантаженням викладача:
+ * СПРС і семестрові консультації з РНП (у тарифікації коледжу їх немає).
+ */
+const NON_TEACHER_LESSON_TYPES: LessonType[] = ['SPRS', 'CONSULTATION']
+
 const TEACHER_SELECT = {
 	id: true,
 	lastName: true,
@@ -116,9 +122,11 @@ export class SubjectAssignmentsService {
 	 * Генерує DRAFT subject assignments із бюджету годин робочого плану.
 	 *
 	 * Правила розподілу:
-	 *  - LECTURE + PRACTICE / LAB / SEMINAR / CONSULTATION / SPRS (усі потокові види
-	 *      занять терміну) → ОДИН spільний stream subject (groupId = null) з окремим
+	 *  - LECTURE + PRACTICE / LAB / SEMINAR (усі потокові аудиторні види занять
+	 *      терміну) → ОДИН спільний stream subject (groupId = null) з окремим
 	 *      lesson row на кожен вид заняття;
+	 *  - СПРС і семестрові консультації з РНП — обсяг роботи здобувача, а не
+	 *      викладача (у тарифікації їх немає), тож lesson rows для них не створюються;
 	 *      PRACTICE / LAB при subgroupCount >= 2 → окремий lesson row на кожну підгрупу
 	 *
 	 * Якщо DRAFT-записи вже існують — вони перегенеровуються.
@@ -296,14 +304,13 @@ export class SubjectAssignmentsService {
 			// другий запис не потрапляв у UI-картку призначення викладача і лишався
 			// незаповненим, через що confirm() блокував наказ уже після того, як усі видимі
 			// ОК отримали викладача. PER_GROUP-практики/лаб ідуть нижче окремими subject'ами.
+			// СПРС (independentHours) і семестрові консультації РНП (consultationHours) —
+			// не навантаження викладача: тарифікація їх не містить, а консультації перед
+			// контролем (п.10) рахуються окремо як PRE_CONTROL_CONSULTATION.
 			const streamTypes: Array<[LessonType, number]> = []
 			if (wct.lectureHours > 0)
 				streamTypes.push(['LECTURE', wct.lectureHours])
-			streamTypes.push(
-				['SEMINAR', wct.seminarHours],
-				['CONSULTATION', wct.consultationHours],
-				['SPRS', wct.independentHours]
-			)
+			streamTypes.push(['SEMINAR', wct.seminarHours])
 			if (wct.practiceMode === 'STREAM')
 				streamTypes.push(['PRACTICE', wct.practicalHours])
 			if (wct.labMode === 'STREAM')
@@ -966,6 +973,30 @@ export class SubjectAssignmentsService {
 								}
 							}
 						})
+					// Записи, згенеровані до того, як СПРС і семестрові консультації РНП
+					// перестали вважатися навантаженням викладача: прибираємо ці lesson rows
+					// з DRAFT, а потім — DRAFT-записи, у яких не лишилося жодного заняття
+					// (інакше C0 вважав би їх «без викладача»).
+					const staleStudentHours =
+						await tx.teacherLoadLessonAssignment.deleteMany({
+							where: {
+								lessonType: { in: NON_TEACHER_LESSON_TYPES },
+								subjectAssignment: {
+									workingCurriculumId,
+									status: 'DRAFT'
+								}
+							}
+						})
+					if (staleStudentHours.count > 0) {
+						await tx.teacherLoadSubjectAssignment.deleteMany({
+							where: {
+								workingCurriculumId,
+								status: 'DRAFT',
+								lessonAssignments: { none: {} }
+							}
+						})
+					}
+
 					if (staleDiploma.count > 0) {
 						warnings.push(
 							`Прибрано ${staleDiploma.count} застарілих записів дипломних компонентів без викладача: ` +
@@ -1024,12 +1055,20 @@ export class SubjectAssignmentsService {
 						)
 					}
 
-					// C1 [HARD BLOCK]: ліміт 720 × rate по effectiveTeacher (за весь рік)
-					await this.assertTeacherHoursWithinLimit(
+					// C1 [SOFT WARN]: ліміт 720 × rate по effectiveTeacher (за весь рік).
+					// Не блокує: за тарифікацією коледжу викладачі мають 1000–1080 год
+					// (держзамовлення + контракт), а ставка в картці не завжди актуальна.
+					const exceeded = await this.assertTeacherHoursWithinLimit(
 						wc.academicYear,
-						false,
+						true,
 						tx
 					)
+					if (exceeded.length > 0) {
+						warnings.push(
+							`Перевищено ліміт ${NORM_TEACHING_HOURS_PER_RATE} год × ставка (Ст. 60 №2745-VIII) — ` +
+								`перевірте ставки викладачів: ${exceeded.join('; ')}.`
+						)
+					}
 
 					// Записи, що підтверджуються — для D1 (перелік викладачів) і синхронізації teacherId
 					const drafts =
@@ -1419,7 +1458,12 @@ export class SubjectAssignmentsService {
 		db: Prisma.TransactionClient = this.prisma
 	): Promise<string[]> {
 		const lessons = await db.teacherLoadLessonAssignment.findMany({
-			where: { subjectAssignment: { academicYear } },
+			where: {
+				subjectAssignment: { academicYear },
+				// Старі записи (зокрема вже затверджені) можуть містити СПРС/консультації
+				// РНП — у ліміті викладача їх не рахуємо.
+				lessonType: { notIn: NON_TEACHER_LESSON_TYPES }
+			},
 			select: {
 				hours: true,
 				overrideTeacherId: true,
