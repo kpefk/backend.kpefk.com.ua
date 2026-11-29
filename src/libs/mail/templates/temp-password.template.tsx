@@ -1,47 +1,36 @@
-import {
-  Body,
-  Heading,
-  Tailwind,
-  Text
-} from '@react-email/components'
-import { Html } from '@react-email/html'
 import * as React from 'react'
 
+import { Callout, CodeBlock, EmailLayout, Note, Paragraph, PrimaryButton } from './email-layout'
+
 interface TempPasswordTemplateProps {
-  password: string
+	/** Origin фронтенду (ALLOWED_ORIGIN) — для логотипа і посилання на вхід. */
+	origin:   string
+	password: string
 }
 
 /**
- * Генерує шаблон листа з тимчасовим паролем.
- * Лист інформує користувача про тимчасовий пароль та рекомендує
- * змінити його після першого входу в систему.
- *
- * @param {TempPasswordTemplateProps} props - Тимчасовий пароль користувача.
- * @returns {JSX.Element} Згенерований шаблон листа.
+ * Лист із тимчасовим паролем для облікового запису, створеного адміністратором.
  */
-export function TempPasswordTemplate({ password }: TempPasswordTemplateProps) {
-  return (
-    <Tailwind>
-      <Html>
-        <Body className='text-black'>
-          <Heading>Ваші дані для входу в MyKPEFK</Heading>
-          <Text>
-            Вітаємо! Адміністратор системи створив для вас обліковий запис у системі управління навчальним процесом MyKPEFK.
-          </Text>
-          <Text>
-            Ваш тимчасовий пароль для входу:
-          </Text>
-          <Text className='text-2xl font-bold tracking-widest'>
-            {password}
-          </Text>
-          <Text>
-            З міркувань безпеки рекомендуємо змінити пароль одразу після першого входу в систему.
-          </Text>
-          <Text>
-            Якщо ви не очікували цього листа — зверніться до адміністратора системи.
-          </Text>
-        </Body>
-      </Html>
-    </Tailwind>
-  )
+export function TempPasswordTemplate({ origin, password }: TempPasswordTemplateProps): React.JSX.Element {
+	return (
+		<EmailLayout origin={origin} preview="Ваші дані для входу в MyKPEFK" title="Ваші дані для входу">
+			<Paragraph>
+				Вітаємо! Адміністратор створив для вас обліковий запис у MyKPEFK — цифровій
+				платформі коледжу для студентів і викладачів. Ваш тимчасовий пароль:
+			</Paragraph>
+
+			<CodeBlock>{password}</CodeBlock>
+
+			<PrimaryButton href={`${origin}/sign-in`}>Увійти до MyKPEFK</PrimaryButton>
+
+			<Callout tone="warning">
+				<strong>Змініть пароль одразу після першого входу.</strong>{' '}
+				Тимчасовий пароль передано відкритим каналом, тому він не є надійним.
+			</Callout>
+
+			<Note>
+				Якщо ви не очікували цього листа — зверніться до адміністратора системи.
+			</Note>
+		</EmailLayout>
+	)
 }

@@ -52,7 +52,8 @@ export class MailService {
 		email: string,
 		token: string
 	): Promise<void> {
-		const html = await render(TwoFactorAuthTemplate({ token }))
+		const origin = this.configService.getOrThrow<string>('ALLOWED_ORIGIN')
+		const html = await render(TwoFactorAuthTemplate({ origin, token }))
 
 		return this.sendMail(email, 'Підтвердження входу', html)
 	}
@@ -88,8 +89,9 @@ export class MailService {
 		token: string
 	): Promise<void> {
 		const apiUrl = this.configService.getOrThrow<string>('APPLICATION_URL')
+		const origin = this.configService.getOrThrow<string>('ALLOWED_ORIGIN')
 		const confirmUrl = `${apiUrl}/users/email-change/confirm/${token}`
-		const html = await render(EmailChangeTemplate({ confirmUrl }))
+		const html = await render(EmailChangeTemplate({ origin, confirmUrl }))
 
 		return this.sendMail(newEmail, 'Підтвердження зміни email', html)
 	}
@@ -104,7 +106,8 @@ export class MailService {
 		email: string,
 		password: string
 	): Promise<void> {
-		const html = await render(TempPasswordTemplate({ password }))
+		const origin = this.configService.getOrThrow<string>('ALLOWED_ORIGIN')
+		const html = await render(TempPasswordTemplate({ origin, password }))
 
 		return this.sendMail(
 			email,
