@@ -32,7 +32,6 @@ import type {
 	UpdateSubjectAssignmentDto
 } from './dto/subject-assignment.dto'
 import {
-	consultationRatio,
 	MIN_PRACTICE_SUBGROUP_SIZE,
 	MIN_SUBGROUP_SIZE,
 	NORM_ATTESTATION_CONSULTATION_HOURS_PER_GROUP,
@@ -1066,7 +1065,7 @@ export class SubjectAssignmentsService {
 					if (exceeded.length > 0) {
 						warnings.push(
 							`Перевищено ліміт ${NORM_TEACHING_HOURS_PER_RATE} год × ставка (Ст. 60 №2745-VIII) — ` +
-								`перевірте ставки викладачів: ${exceeded.join('; ')}.`
+								`перевірте ставки викладачів:\n${exceeded.join('\n')}`
 						)
 					}
 
@@ -1254,14 +1253,8 @@ export class SubjectAssignmentsService {
 		const wc = await this.prisma.workingCurriculum.findUnique({
 			where: { id: workingCurriculumId },
 			select: {
-				version: {
-					select: {
-						curriculum: { select: { educationForm: true } }
-					}
-				},
 				componentTerms: {
 					select: {
-						consultationHours: true,
 						componentTerm: {
 							select: {
 								hours: true,
@@ -1280,7 +1273,6 @@ export class SubjectAssignmentsService {
 		})
 		if (!wc) return []
 
-		const ratio = consultationRatio(wc.version.curriculum.educationForm)
 		const warnings: string[] = []
 
 		for (const term of wc.componentTerms) {
@@ -1293,16 +1285,8 @@ export class SubjectAssignmentsService {
 				: `«${name}»`
 			const where = `${label}, семестр ${componentTerm.semesterNumber}`
 
-			if (
-				componentTerm.hours > 0 &&
-				term.consultationHours > componentTerm.hours * ratio
-			) {
-				warnings.push(
-					`${where}: консультації ${term.consultationHours} год перевищують ` +
-						`${ratio * 100} % обсягу компонента (${componentTerm.hours} год) — ` +
-						'Наказ МОН №686, п.9.'
-				)
-			}
+			// Перевірку «консультації РНП ≤ 2 % обсягу (п.9)» прибрано: консультації з
+			// РНП — обсяг роботи здобувача й у навантаження викладача не входять.
 
 			if (
 				componentTerm.subgroupCount >= 2 &&
@@ -1524,7 +1508,7 @@ export class SubjectAssignmentsService {
 				const name = t ? `${t.lastName} ${t.firstName}` : tid
 				exceeded.push(
 					`${name}: ${total} год` +
-						` (ліміт ${limit} год = ${NORM_TEACHING_HOURS_PER_RATE} × ${rate} ставки)`
+						` (ліміт ${limit} = ${NORM_TEACHING_HOURS_PER_RATE} × ${rate})`
 				)
 			}
 		}
