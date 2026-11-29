@@ -160,9 +160,10 @@ export class ScheduleService {
 		const explicit =
 			await this.prisma.groupWorkingCurriculumAssignment.findUnique({
 				where: { groupId_academicYear: { groupId, academicYear } },
-				select: { workingCurriculumId: true }
+				select: { workingCurriculumId: true, isActive: true }
 			})
-		if (explicit) return explicit.workingCurriculumId
+		// Знята (неактивна) прив'язка ігнорується — падаємо на нормативну.
+		if (explicit?.isActive) return explicit.workingCurriculumId
 
 		const assignment =
 			await this.prisma.groupCurriculumAssignment.findFirst({

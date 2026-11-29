@@ -207,4 +207,20 @@ export class WorkingCurriculaController {
 	public createWorkingAssignment(@Body() dto: CreateWorkingAssignmentDto) {
 		return this.workingCurriculaService.createWorkingAssignment(dto)
 	}
+
+	@ApiOperation({
+		summary: "Зняти прив'язку групи до робочого навчального плану",
+		description:
+			'Деактивує explicit-запис GroupWorkingCurriculumAssignment (isActive=false, без видалення). ' +
+			"Дозволено й для затвердженого РНП: прив'язка групи не є змістом РНП. " +
+			'Після зняття розклад визначає РНП групи через нормативне призначення.'
+	})
+	@ApiParam({ name: 'id', description: "ID прив'язки групи до РНП" })
+	@ApiResponse({ status: 200 })
+	@Patch('group-assignments/:id/deactivate')
+	@HttpCode(HttpStatus.OK)
+	@Authorization(...WRITE_ROLES)
+	public deactivateWorkingAssignment(@Param('id') id: string) {
+		return this.workingCurriculaService.deactivateWorkingAssignment(id)
+	}
 }

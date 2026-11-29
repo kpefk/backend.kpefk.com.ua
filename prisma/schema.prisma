@@ -1194,7 +1194,8 @@ model GroupWorkingCurriculumAssignment {
   assignment          GroupCurriculumAssignment @relation(fields: [assignmentId], references: [id])
 
   academicYear String  @map("academic_year")
-  /// Reserved: always true. No deactivation workflow exists yet.
+  /// false = прив'язку знято (PATCH working-curricula/group-assignments/:id/deactivate
+  /// або закриття нормативного призначення). Неактивні записи ігноруються резолвом РНП.
   isActive     Boolean @default(true) @map("is_active")
   assignedBy   String? @map("assigned_by")
 

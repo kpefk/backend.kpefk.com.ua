@@ -136,6 +136,7 @@ export class GroupAssignmentsService {
 	/**
 	 * Явно закриває активне призначення (без нового призначення).
 	 * Використовується при відрахуванні групи або завершенні навчання.
+	 * Разом із ним деактивуються прив'язки групи до РНП, що на нього посилаються.
 	 */
 	public async close(assignmentId: string) {
 		const assignment =
@@ -147,10 +148,19 @@ export class GroupAssignmentsService {
 			throw new BadRequestException('Призначення вже закрите.')
 		}
 
-		return this.prisma.groupCurriculumAssignment.update({
-			where: { id: assignmentId },
-			data: { isActive: false, effectiveUntil: new Date() }
-		})
+		// Прив'язки до РНП спираються на нормативне призначення — без нього
+		// вони не мають сенсу, тому знімаємо їх у тій самій транзакції.
+		const [closed] = await this.prisma.$transaction([
+			this.prisma.groupCurriculumAssignment.update({
+				where: { id: assignmentId },
+				data: { isActive: false, effectiveUntil: new Date() }
+			}),
+			this.prisma.groupWorkingCurriculumAssignment.updateMany({
+				where: { assignmentId, isActive: true },
+				data: { isActive: false }
+			})
+		])
+		return closed
 	}
 
 	private async ensureGroupExists(groupId: string) {

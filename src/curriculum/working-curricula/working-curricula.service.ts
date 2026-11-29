@@ -963,4 +963,37 @@ export class WorkingCurriculaService {
 			}
 		})
 	}
+
+	/**
+	 * Знімає прив'язку групи до РНП на навчальний рік (isActive=false, без
+	 * видалення запису — історія лишається).
+	 *
+	 * Працює й для затвердженого РНП: прив'язка групи — не зміст РНП,
+	 * затвердження фіксує розподіл годин, а не перелік груп. Після зняття
+	 * розклад резолвить РНП групи через нормативне призначення.
+	 */
+	public async deactivateWorkingAssignment(id: string) {
+		const existing =
+			await this.prisma.groupWorkingCurriculumAssignment.findUnique({
+				where: { id }
+			})
+		if (!existing)
+			throw new NotFoundException(
+				"Прив'язку групи до робочого плану не знайдено."
+			)
+		if (!existing.isActive) {
+			throw new BadRequestException(
+				"Прив'язку групи до робочого плану вже знято."
+			)
+		}
+
+		return this.prisma.groupWorkingCurriculumAssignment.update({
+			where: { id },
+			data: { isActive: false },
+			include: {
+				group: { select: { id: true, name: true } },
+				workingCurriculum: { include: WORKING_CURRICULUM_INCLUDE }
+			}
+		})
+	}
 }
