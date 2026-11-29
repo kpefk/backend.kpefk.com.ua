@@ -1,38 +1,32 @@
-import {
-	Body,
-	Heading,
-	Tailwind,
-	Text
-} from '@react-email/components';
-import { Html } from '@react-email/html';
-import * as React from 'react';
+import * as React from 'react'
+
+import { CodeBlock, EmailLayout, Note, Paragraph } from './email-layout'
 
 interface TwoFactorAuthTemplateProps {
-	token: string;
+	/** Origin фронтенду (ALLOWED_ORIGIN) — для логотипа. */
+	origin: string
+	token:  string
 }
 
 /**
- * Генерує шаблон листа для двохфакторної аутентифікації.
- * Лист містить код, який потрібно ввести для завершення аутентифікації.
- * 
- * @param {TwoFactorAuthTemplateProps} props - Токен для двохфакторної аутентифікації.
- * @returns {JSX.Element} Згенерований шаблон листа.
+ * Лист із кодом двофакторної автентифікації для завершення входу.
  */
-export function TwoFactorAuthTemplate({ token }: TwoFactorAuthTemplateProps) {
+export function TwoFactorAuthTemplate({ origin, token }: TwoFactorAuthTemplateProps): React.JSX.Element {
 	return (
-		<Tailwind>
-			<Html>
-				<Body className='text-black'>
-					<Heading>Двухфакторна аутентифікація</Heading>
-					<Text>Ваш код двохфакторної аутентифікації: <strong>{token}</strong></Text>
-					<Text>
-						Будь ласка, введіть цей код в програмі для завершення процесу аутентифікації.
-					</Text>
-					<Text>
-						Якщо ви не запитували цей код, просто проігноруйте це повідомлення.
-					</Text>
-				</Body>
-			</Html>
-		</Tailwind>
-	);
+		<EmailLayout origin={origin} preview={`Код підтвердження входу: ${token}`} title="Підтвердження входу">
+			<Paragraph>
+				Щоб завершити вхід до MyKPEFK, введіть цей код на сторінці авторизації:
+			</Paragraph>
+
+			<CodeBlock>{token}</CodeBlock>
+
+			<Paragraph style={{ fontSize: '13px' }}>
+				Нікому не повідомляйте цей код — працівники коледжу ніколи його не запитують.
+			</Paragraph>
+
+			<Note>
+				Якщо ви не намагалися увійти — проігноруйте лист і змініть пароль: хтось може знати ваш поточний.
+			</Note>
+		</EmailLayout>
+	)
 }
