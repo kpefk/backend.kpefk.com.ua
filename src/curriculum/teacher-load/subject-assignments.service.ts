@@ -295,6 +295,19 @@ export class SubjectAssignmentsService {
 			const isDiplomaComponent =
 				componentType === 'DIPLOMA_PROJECT' ||
 				componentType === 'QUALIFICATION_WORK_DEFENSE'
+			// Практика з визначеними типом і тривалістю: усю роботу викладача покриває
+			// керівництво практикою (п.17/18) нижче. Години практики з РНП, залік і
+			// консультація перед ним — це час здобувача; тарифікація їх не містить
+			// (переддипломна: лише 81 год керівництва, а не 135 + 81 + 2 + 2).
+			const isSupervisedPractice =
+				computePracticeSupervisionHours(
+					componentType,
+					practiceType,
+					wct.practiceDurationWeeks?.toNumber() ?? null,
+					1
+				) > 0
+			const skipClassroomHours =
+				isDiplomaComponent || isSupervisedPractice
 
 			// ── Потоковий subject: усі потокові види занять одного терміну ───────────
 			// Лекції + семінари/консультації/СПРС + практики/лаб у режимі STREAM належать
@@ -314,7 +327,7 @@ export class SubjectAssignmentsService {
 				streamTypes.push(['PRACTICE', wct.practicalHours])
 			if (wct.labMode === 'STREAM')
 				streamTypes.push(['LAB', wct.labHours])
-			const activeStreamTypes = isDiplomaComponent
+			const activeStreamTypes = skipClassroomHours
 				? []
 				: streamTypes.filter(([, h]) => h > 0)
 
@@ -346,7 +359,7 @@ export class SubjectAssignmentsService {
 				perGroupTypes.push(['LAB', wct.labHours])
 			}
 
-			if (perGroupTypes.length > 0 && !isDiplomaComponent) {
+			if (perGroupTypes.length > 0 && !skipClassroomHours) {
 				for (const gid of groupIds) {
 					const sk = `${termId}:${gid}`
 					const saId = randomUUID()
@@ -370,7 +383,7 @@ export class SubjectAssignmentsService {
 			// Завжди по групах (кожна група проходить контроль окремо), без поділу на
 			// підгрупи. Округлюємо до цілої години — LessonAssignment.hours є Int,
 			// дробові норми Наказу №686 (0.25/0.33/0.5) округлюються для облікового наказу.
-			for (const gid of isDiplomaComponent ? [] : groupIds) {
+			for (const gid of skipClassroomHours ? [] : groupIds) {
 				const studentCount = studentCountByGroup.get(gid) ?? 0
 				const semesterControlHours = Math.round(
 					computeSemesterControlHours(

@@ -28,7 +28,8 @@ import {
  * CREDIT/GRADED_CREDIT → 2 год на групу (п.14).
  * EXAM + ORAL          → 0.33 год на студента (п.16, усно).
  * EXAM + WRITTEN       → 3 год на групу + 0.5 год на роботу (п.16, письмово).
- * EXAM + examFormat=null → 0 (формат ще не налаштовано заступником директора).
+ * EXAM + examFormat=null → як усно (0.33 год на студента): так рахує тарифікація
+ *                          коледжу, а формат у РНП здебільшого не заповнений.
  *
  * @param groupCount  Кількість академічних груп, що проходять цей контроль окремо.
  * @param studentCount Сумарна кількість студентів у цих групах.
@@ -43,16 +44,13 @@ export function computeSemesterControlHours(
 		return NORM_CREDIT_HOURS_PER_GROUP * groupCount
 	}
 	if (controlForm === 'EXAM') {
-		if (examFormat === 'ORAL') {
-			return NORM_EXAM_ORAL_HOURS_PER_STUDENT * studentCount
-		}
 		if (examFormat === 'WRITTEN') {
 			return (
 				NORM_EXAM_WRITTEN_HOURS_PER_GROUP * groupCount +
 				NORM_EXAM_WRITTEN_HOURS_PER_STUDENT * studentCount
 			)
 		}
-		return 0
+		return NORM_EXAM_ORAL_HOURS_PER_STUDENT * studentCount
 	}
 	return 0
 }

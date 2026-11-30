@@ -42,8 +42,10 @@ describe('computeSemesterControlHours', () => {
 		).toBeCloseTo(31)
 	})
 
-	it('EXAM без обраного формату → 0 (не налаштовано)', () => {
-		expect(computeSemesterControlHours('EXAM', null, 1, 25)).toBe(0)
+	it('EXAM без обраного формату → як усно, 0.33 год/студента (як у тарифікації)', () => {
+		expect(computeSemesterControlHours('EXAM', null, 1, 27)).toBeCloseTo(
+			8.91
+		)
 	})
 
 	it('controlForm = null → 0 (немає підсумкового контролю)', () => {

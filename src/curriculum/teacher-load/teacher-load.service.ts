@@ -804,34 +804,6 @@ export class TeacherLoadService {
 		//  • практики/лаб додатково ×groupCount у режимі PER_GROUP;
 		//  • лекції/семінари поза підгрупами — потокові (×1).
 		const sub = subgroupCount >= 2 ? subgroupCount : 1
-		const practiceMul =
-			(practiceMode === 'PER_GROUP' ? groupCount : 1) * sub
-		const labMul = (labMode === 'PER_GROUP' ? groupCount : 1) * sub
-		const practicalLabTotal = practical * practiceMul + lab * labMul
-		const lectureTotal = lecture * sub
-		const seminarTotal = seminar * sub
-		// СПРС і семестрові консультації РНП — обсяг роботи здобувача, а не викладача
-		// (у тарифікації їх немає). У hoursPerGroup лишаються довідково, у суми не входять.
-		const independentTotal = 0
-		const examPrepTotal = 0
-
-		// Заліки/екзамени/контрольні/консультації перед контролем (Наказ МОН №686,
-		// п.10/11/12/14/16) — не множаться на підгрупи, формула вже враховує
-		// groupCount/studentCount напряму.
-		const controlAndExam =
-			computeSemesterControlHours(
-				controlForm,
-				examFormat,
-				groupCount,
-				studentCount
-			) +
-			computeControlWorksCheckHours(
-				controlWorksAuditoryCount,
-				controlWorksIndependentCount,
-				studentCount
-			) +
-			computePreControlConsultationHours(controlForm, groupCount)
-
 		// Керівництво практикою (Наказ МОН №686, п.17/18) — навчальна практика множиться на
 		// підгрупи (як і practical/lab), виробнича вже враховує studentCount напряму.
 		const practiceSupervision = computePracticeSupervisionHours(
@@ -841,6 +813,45 @@ export class TeacherLoadService {
 			studentCount,
 			subgroupCount
 		)
+		// Коли керівництво практикою пораховане, воно й є всією роботою викладача:
+		// години практики з РНП, залік і консультація — час здобувача (як у тарифікації).
+		const isSupervisedPractice = practiceSupervision > 0
+		// Дипломні компоненти: години РНП — робота здобувача; навантаження — це комісія
+		// нижче та персональне керівництво (DiplomaSupervisionService), як у generate().
+		const isDiplomaComponent =
+			componentType === 'DIPLOMA_PROJECT' ||
+			componentType === 'QUALIFICATION_WORK_DEFENSE'
+		const skipClassroomHours = isSupervisedPractice || isDiplomaComponent
+		const practiceMul =
+			(practiceMode === 'PER_GROUP' ? groupCount : 1) * sub
+		const labMul = (labMode === 'PER_GROUP' ? groupCount : 1) * sub
+		const practicalLabTotal = skipClassroomHours
+			? 0
+			: practical * practiceMul + lab * labMul
+		const lectureTotal = skipClassroomHours ? 0 : lecture * sub
+		const seminarTotal = skipClassroomHours ? 0 : seminar * sub
+		// СПРС і семестрові консультації РНП — обсяг роботи здобувача, а не викладача
+		// (у тарифікації їх немає). У hoursPerGroup лишаються довідково, у суми не входять.
+		const independentTotal = 0
+		const examPrepTotal = 0
+
+		// Заліки/екзамени/контрольні/консультації перед контролем (Наказ МОН №686,
+		// п.10/11/12/14/16) — не множаться на підгрупи, формула вже враховує
+		// groupCount/studentCount напряму.
+		const controlAndExam = skipClassroomHours
+			? 0
+			: computeSemesterControlHours(
+					controlForm,
+					examFormat,
+					groupCount,
+					studentCount
+				) +
+				computeControlWorksCheckHours(
+					controlWorksAuditoryCount,
+					controlWorksIndependentCount,
+					studentCount
+				) +
+				computePreControlConsultationHours(controlForm, groupCount)
 
 		// Керівництво курсовими роботами/проєктами (Наказ МОН №686, п.13) — на студента,
 		// без множення на підгрупи (керує один викладач незалежно від поділу групи).
@@ -856,9 +867,6 @@ export class TeacherLoadService {
 		// Персональне керівництво дипломом (16 год/студента) сюди НЕ входить — воно
 		// прив'язане до конкретного студента, а не до групи, і рахується окремо через
 		// DiplomaSupervisionService (додається до підсумку викладача в buildSummary()).
-		const isDiplomaComponent =
-			componentType === 'DIPLOMA_PROJECT' ||
-			componentType === 'QUALIFICATION_WORK_DEFENSE'
 		const diplomaCommittee = isDiplomaComponent
 			? NORM_DIPLOMA_COMMITTEE_HOURS_PER_MEMBER *
 				diplomaCommitteeSize *
