@@ -62,8 +62,10 @@ function makeService(
 ) {
 	const prisma = {
 		groupWorkingCurriculumAssignment: {
+			// Активна явна прив'язка: неактивну resolveWorkingCurriculumId ігнорує.
 			findUnique: jest.fn().mockResolvedValue({
-				workingCurriculumId: 'wc-1'
+				workingCurriculumId: 'wc-1',
+				isActive: true
 			})
 		},
 		workingCurriculum: {
