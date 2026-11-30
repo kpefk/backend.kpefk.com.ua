@@ -1650,8 +1650,9 @@ model TeacherLoadLessonAssignment {
   lessonType     LessonType @map("lesson_type")
   /// null = вся група; 1/2/3 = конкретна підгрупа (якщо subgroupCount > 1)
   subgroupNumber Int?       @map("subgroup_number")
-  /// Годин для цього виду заняття (raw, без множення на кількість груп)
-  hours          Int
+  /// Годин для цього виду заняття (raw, без множення на кількість груп).
+  /// Дробові норми Наказу №686 (0.33/студ. тощо) зберігаються точно — як у тарифікації.
+  hours          Decimal    @db.Decimal(7, 2)
 
   /// Викладач-виняток для цього виду заняття.
   /// null → використовується primaryTeacher батьківського subject assignment.

@@ -96,7 +96,8 @@ interface AssignmentEntry {
 	subgroupCount: number
 	/**
 	 * REGULAR — звичайний запис; COURSE_WORK_DEFENSE — друге місце перевірки КР;
-	 * OPTIONAL — нормоконтроль/комісія (основний викладач ОК їх не отримує).
+	 * NORM_CONTROL — нормоконтроль (лише з рядка «Нормоконтроль»);
+	 * OPTIONAL — комісія захисту (основний викладач ОК її не отримує).
 	 */
 	kind: AssignmentKind
 	lessons: {
@@ -106,20 +107,20 @@ interface AssignmentEntry {
 	}[]
 }
 
-type AssignmentKind = 'REGULAR' | 'COURSE_WORK_DEFENSE' | 'OPTIONAL'
+type AssignmentKind =
+	'REGULAR' | 'COURSE_WORK_DEFENSE' | 'NORM_CONTROL' | 'OPTIONAL'
 
 function assignmentKind(lessonTypes: readonly LessonType[]): AssignmentKind {
 	if (lessonTypes.length === 0) return 'REGULAR'
 	if (lessonTypes.every(t => t === 'COURSE_WORK_DEFENSE'))
 		return 'COURSE_WORK_DEFENSE'
-	if (
-		lessonTypes.every(
-			t => t === 'NORM_CONTROL' || t === 'DIPLOMA_COMMITTEE'
-		)
-	)
-		return 'OPTIONAL'
+	if (lessonTypes.every(t => t === 'NORM_CONTROL')) return 'NORM_CONTROL'
+	if (lessonTypes.every(t => t === 'DIPLOMA_COMMITTEE')) return 'OPTIONAL'
 	return 'REGULAR'
 }
+
+/** Рядок тарифікації «Нормоконтроль» — призначається на запис нормоконтролю групи. */
+const NORM_CONTROL_PATTERN = /нормоконтрол/
 
 /** Рядок, де викладач лише перевіряє КР (без консультацій і аудиторних) — другий член. */
 function isCourseWorkCheckerOnly(row: ParsedTariffRow): boolean {
@@ -977,7 +978,11 @@ export class TeacherLoadImportService {
 			result.notes.push(meta.note)
 			return { ...result, status: meta.status }
 		}
-		if (NON_CURRICULUM_PATTERNS.some(p => p.test(subjectKey))) {
+		const isNormControl = NORM_CONTROL_PATTERN.test(subjectKey)
+		if (
+			!isNormControl &&
+			NON_CURRICULUM_PATTERNS.some(p => p.test(subjectKey))
+		) {
 			result.notes.push(
 				'Позапланове навантаження — у РНП такої дисципліни немає, з тарифікації не імпортується.'
 			)
@@ -1015,6 +1020,29 @@ export class TeacherLoadImportService {
 		}
 		if (workingCurriculumIds.size === 0) {
 			return { ...result, status: 'NO_WORKING_CURRICULUM' }
+		}
+
+		// Нормоконтроль: кандидати — записи нормоконтролю цих груп (генерує система
+		// на «Дипломному проєктуванні», 1 год/здобувача), а не дисципліна за назвою.
+		if (isNormControl) {
+			const normControl = [...workingCurriculumIds].flatMap(id =>
+				this.assignmentsForGroups(id, groupIds, context).filter(
+					a => a.kind === 'NORM_CONTROL'
+				)
+			)
+			if (normControl.length === 0) {
+				result.notes.push(
+					'У РНП цих груп немає запису нормоконтролю — перегенеруйте розподіл навантаження (він створюється на «Дипломному проєктуванні»).'
+				)
+				return { ...result, status: 'NON_CURRICULUM' }
+			}
+			result.candidates = normControl.map(a =>
+				this.toCandidate(a, context)
+			)
+			result.notes.push(
+				'Нормоконтроль дипломних робіт: 1 год на здобувача, призначається на окремий запис групи.'
+			)
+			return { ...result, status: 'MATCHED' }
 		}
 
 		// 4. Дисципліна в кожному РНП — найкраща за назвою.
@@ -1251,9 +1279,23 @@ export class TeacherLoadImportService {
 
 		for (const [assignmentId, claimRows] of claimsByAssignment) {
 			const kind = assignmentById.get(assignmentId)?.kind ?? 'REGULAR'
-			// Нормоконтроль/комісія — не частина дисципліни: основний викладач ОК
-			// їх не отримує, призначаються окремо.
+			// Комісія — не частина дисципліни: основний викладач ОК її не отримує.
 			if (kind === 'OPTIONAL') continue
+			// Нормоконтроль — лише рядку «Нормоконтроль» тарифікації.
+			if (kind === 'NORM_CONTROL') {
+				const controllers = claimRows.filter(r =>
+					NORM_CONTROL_PATTERN.test(
+						normalizeSubjectName(r.subjectName)
+					)
+				)
+				const controllerIds = new Set(
+					controllers.map(r => r.matchedTeacherId)
+				)
+				const [controller] = controllers
+				if (controllerIds.size === 1 && controller !== undefined)
+					winnerByAssignment.set(assignmentId, controller)
+				continue
+			}
 			// Друге місце перевірки КР — лише викладачу, який у тарифікації має
 			// «КР (перевірка)» без консультацій (керівник КР уже має перше місце).
 			if (kind === 'COURSE_WORK_DEFENSE') {

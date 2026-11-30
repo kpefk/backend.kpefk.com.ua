@@ -43,6 +43,9 @@ import {
 
 // ─── Internal types ───────────────────────────────────────────────────────────
 
+/** Суми годин — до сотих, щоб не накопичувати похибку плаваючої точки (8.91 + …). */
+const round2 = (value: number): number => Math.round(value * 100) / 100
+
 type HoursCategory = Exclude<keyof TotalHoursDto, 'subtotal'>
 
 /** Ключ групи «без викладача» у зведенні за призначеннями. */
@@ -396,7 +399,9 @@ export class TeacherLoadService {
 			if (diplomaHours === 0) continue
 
 			const wasExceeded = entry.summary.teachingHoursExceeded
-			entry.summary.totalTeachingHours += diplomaHours
+			entry.summary.totalTeachingHours = round2(
+				entry.summary.totalTeachingHours + diplomaHours
+			)
 			entry.summary.teachingHoursExceeded =
 				entry.summary.totalTeachingHours >
 				entry.summary.teachingHoursLimit
@@ -629,7 +634,7 @@ export class TeacherLoadService {
 				components: entry.components
 			})
 		}
-		total += diplomaPlannedExtra
+		total = round2(total + diplomaPlannedExtra)
 
 		const rate = summary?.rate ?? teacher.rate.toNumber()
 		const limit = teachingHoursLimit(rate)
@@ -743,7 +748,7 @@ export class TeacherLoadService {
 							diplomaLoad.plannedHours - diplomaLoad.actualHours
 						) + diplomaLoad.reviewHours
 					: 0
-				const totalTeachingHours = a.hours + plannedExtra
+				const totalTeachingHours = round2(a.hours + plannedExtra)
 				const limit = teachingHoursLimit(a.teacher.rate)
 				return {
 					teacher: a.teacher,
@@ -888,8 +893,9 @@ export class TeacherLoadService {
 					t = emptyTotals()
 					byTerm.set(sa.curriculumComponentTermId, t)
 				}
-				t[category] += la.hours
-				t.subtotal += la.hours
+				const hours = la.hours.toNumber()
+				t[category] = round2(t[category] + hours)
+				t.subtotal = round2(t.subtotal + hours)
 			}
 		}
 
@@ -1161,21 +1167,23 @@ export class TeacherLoadService {
 		rows: LoadRow[],
 		components: LoadComponentDto[]
 	): TeacherLoadSummaryDto {
-		const totalTeachingHours = components.reduce(
-			(s, c) =>
-				s +
-				c.totalHours.lecture +
-				c.totalHours.practicalLab +
-				c.totalHours.seminar +
-				c.totalHours.independent +
-				c.totalHours.examPrep +
-				c.totalHours.controlAndExam +
-				c.totalHours.practiceSupervision +
-				c.totalHours.courseWorkSupervision +
-				c.totalHours.diplomaCommittee +
-				c.totalHours.courseWorkDefense +
-				c.totalHours.normControl,
-			0
+		const totalTeachingHours = round2(
+			components.reduce(
+				(s, c) =>
+					s +
+					c.totalHours.lecture +
+					c.totalHours.practicalLab +
+					c.totalHours.seminar +
+					c.totalHours.independent +
+					c.totalHours.examPrep +
+					c.totalHours.controlAndExam +
+					c.totalHours.practiceSupervision +
+					c.totalHours.courseWorkSupervision +
+					c.totalHours.diplomaCommittee +
+					c.totalHours.courseWorkDefense +
+					c.totalHours.normControl,
+				0
+			)
 		)
 
 		// Ставка береться з першого рядка групи (всі рядки одного викладача)

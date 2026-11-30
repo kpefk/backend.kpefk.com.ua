@@ -61,6 +61,9 @@ import {
  */
 const NON_TEACHER_LESSON_TYPES: LessonType[] = ['SPRS', 'CONSULTATION']
 
+/** Години призначень — до сотих (Decimal(7,2)): 0.33 × 27 = 8.91, як у тарифікації. */
+const roundHours = (value: number): number => Math.round(value * 100) / 100
+
 /**
  * Види, які можуть лишатися без викладача на момент наказу (лише попередження):
  * комісія захисту диплома, другий перевіряючий КР і нормоконтроль. Записи з ЛИШЕ
@@ -422,11 +425,10 @@ export class SubjectAssignmentsService {
 
 			// ── Per-group subjects: заліки/екзамени/контрольні (п.11/12/14/16) ────────
 			// Завжди по групах (кожна група проходить контроль окремо), без поділу на
-			// підгрупи. Округлюємо до цілої години — LessonAssignment.hours є Int,
-			// дробові норми Наказу №686 (0.25/0.33/0.5) округлюються для облікового наказу.
+			// підгрупи. Дробові норми Наказу №686 (0.25/0.33/0.5) зберігаються до сотих.
 			for (const gid of skipClassroomHours ? [] : groupIds) {
 				const studentCount = studentCountByGroup.get(gid) ?? 0
-				const semesterControlHours = Math.round(
+				const semesterControlHours = roundHours(
 					computeSemesterControlHours(
 						effectiveControlForm(wct.componentTerm.controlForm, [
 							wct
@@ -436,14 +438,14 @@ export class SubjectAssignmentsService {
 						studentCount
 					)
 				)
-				const controlWorksHours = Math.round(
+				const controlWorksHours = roundHours(
 					computeControlWorksCheckHours(
 						wct.controlWorksAuditoryCount,
 						wct.controlWorksIndependentCount,
 						studentCount
 					)
 				)
-				const preControlConsultationHours = Math.round(
+				const preControlConsultationHours = roundHours(
 					computePreControlConsultationHours(
 						effectiveControlForm(wct.componentTerm.controlForm, [
 							wct
@@ -517,7 +519,7 @@ export class SubjectAssignmentsService {
 			if (componentType === 'PRACTICE') {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
-					const practiceHours = Math.round(
+					const practiceHours = roundHours(
 						computePracticeSupervisionHours(
 							componentType,
 							practiceType,
@@ -556,7 +558,7 @@ export class SubjectAssignmentsService {
 			if (hasCourseWork || hasCourseProject) {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
-					const courseWorkHours = Math.round(
+					const courseWorkHours = roundHours(
 						computeCourseWorkSupervisionHours(
 							hasCourseWork,
 							hasCourseProject,
@@ -592,7 +594,7 @@ export class SubjectAssignmentsService {
 
 					// Перевірка КР (0.33 год/здобувача): перше місце — керівник КР (цей
 					// запис), друге — окремий запис без викладача, призначається іншому.
-					const defenseHours = Math.round(
+					const defenseHours = roundHours(
 						NORM_COURSE_WORK_DEFENSE_HOURS_PER_STUDENT *
 							studentCount
 					)
@@ -643,7 +645,7 @@ export class SubjectAssignmentsService {
 			if (componentType === 'DIPLOMA_PROJECT') {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
-					const normControlHours = Math.round(
+					const normControlHours = roundHours(
 						NORM_DIPLOMA_NORM_CONTROL_HOURS_PER_STUDENT *
 							studentCount
 					)
@@ -684,7 +686,7 @@ export class SubjectAssignmentsService {
 			if (hostsCommittee) {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
-					const committeeHours = Math.round(
+					const committeeHours = roundHours(
 						NORM_DIPLOMA_COMMITTEE_HOURS_PER_MEMBER * studentCount
 					)
 					if (committeeHours === 0) continue
@@ -750,7 +752,7 @@ export class SubjectAssignmentsService {
 							) ?? null
 					})
 
-					const committeeHours = Math.round(
+					const committeeHours = roundHours(
 						NORM_ATTESTATION_HOURS_PER_STUDENT_PER_MEMBER *
 							studentCount
 					)
@@ -1641,7 +1643,7 @@ export class SubjectAssignmentsService {
 			if (effectiveId === null) continue
 			hoursByTeacher.set(
 				effectiveId,
-				(hoursByTeacher.get(effectiveId) ?? 0) + lesson.hours
+				(hoursByTeacher.get(effectiveId) ?? 0) + lesson.hours.toNumber()
 			)
 		}
 
@@ -1751,7 +1753,7 @@ export class SubjectAssignmentsService {
 			practiceMode: modes?.practiceMode ?? 'STREAM',
 			labMode: modes?.labMode ?? 'STREAM',
 			subgroupCount: modes?.subgroupCount ?? 1,
-			totalHours: lessons.reduce((s, l) => s + l.hours, 0),
+			totalHours: roundHours(lessons.reduce((s, l) => s + l.hours, 0)),
 			lessons,
 			warnings,
 			createdAt: row.createdAt.toISOString(),
@@ -1764,7 +1766,7 @@ export class SubjectAssignmentsService {
 			id: string
 			lessonType: LessonType
 			subgroupNumber: number | null
-			hours: number
+			hours: Prisma.Decimal
 			overrideTeacher: TeacherSelectResult | null
 			createdAt: Date
 			updatedAt: Date
@@ -1785,7 +1787,7 @@ export class SubjectAssignmentsService {
 			id: la.id,
 			lessonType: la.lessonType,
 			subgroupNumber: la.subgroupNumber,
-			hours: la.hours,
+			hours: la.hours.toNumber(),
 			overrideTeacher,
 			effectiveTeacher,
 			createdAt: la.createdAt.toISOString(),
