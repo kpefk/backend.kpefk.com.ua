@@ -114,9 +114,21 @@ export class TeacherLoadImportDiplomaDto {
 	})
 	@IsOptional()
 	@IsInt()
-	@Min(1)
+	// 0 — лише консультант/загальне керівництво: години є, робіт керівника немає.
+	@Min(0)
 	@Max(20)
 	maxSupervisions?: number
+
+	@ApiProperty({
+		required: false,
+		description:
+			'Планові години дипломного керівництва з тарифікації (керівництво + загальне керівництво + консультування)'
+	})
+	@IsOptional()
+	@IsNumber({ maxDecimalPlaces: 2 })
+	@Min(0.01)
+	@Max(2_000)
+	plannedHours?: number
 
 	@ApiProperty({
 		required: false,

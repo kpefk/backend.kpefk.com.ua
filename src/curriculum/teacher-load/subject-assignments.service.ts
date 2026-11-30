@@ -313,6 +313,15 @@ export class SubjectAssignmentsService {
 			}
 		}
 
+		// Комісія захисту — одна на групу (як у тарифікації): на «Захисті
+		// кваліфікаційної роботи», а на «Дипломному проєктуванні» — лише якщо
+		// окремого компонента захисту в плані немає.
+		const planHasDefense = wc.componentTerms.some(
+			t =>
+				t.componentTerm.component.componentType ===
+				'QUALIFICATION_WORK_DEFENSE'
+		)
+
 		for (const wct of wc.componentTerms) {
 			const termId = wct.componentTermId
 			const year = wc.academicYear
@@ -669,7 +678,10 @@ export class SubjectAssignmentsService {
 			// призначається через існуючий UI (LessonTeacherSelectCell). Персональне
 			// керівництво дипломом сюди НЕ входить — воно живе в DiplomaSupervisionAssignment,
 			// поза цим DRAFT/CONFIRMED workflow.
-			if (isDiplomaComponent) {
+			const hostsCommittee =
+				componentType === 'QUALIFICATION_WORK_DEFENSE' ||
+				(componentType === 'DIPLOMA_PROJECT' && !planHasDefense)
+			if (hostsCommittee) {
 				for (const gid of groupIds) {
 					const studentCount = studentCountByGroup.get(gid) ?? 0
 					const committeeHours = Math.round(

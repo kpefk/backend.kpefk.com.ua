@@ -24,6 +24,7 @@ export function classifyDiplomaRow(
 		return 'COMMITTEE'
 	if (!DIPLOMA_CONTEXT.test(subjectKey)) return null
 	if (/консультаці\S*\s+з\s/.test(subjectKey)) return 'CONSULTATION'
+	if (/загальн\S*\s+керівн/.test(subjectKey)) return 'GENERAL_SUPERVISION'
 	if (/керівник|керівництво/.test(subjectKey)) return 'SUPERVISION'
 	return null
 }
@@ -41,6 +42,8 @@ export interface DiplomaPlanContext {
 	quotaByTeacher: ReadonlyMap<string, number>
 	assignedSupervisorsByTeacher: ReadonlyMap<string, number>
 	reviewHoursByTeacher: ReadonlyMap<string, number>
+	/** Збережені планові години (planned_hours ?? квота × 16). */
+	plannedHoursByTeacher: ReadonlyMap<string, number>
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
@@ -84,26 +87,39 @@ export function planDiplomaLoads(
 		const warnings: string[] = []
 
 		const supervisionHours = sumHours('SUPERVISION')
+		const generalHours = sumHours('GENERAL_SUPERVISION')
+		const consultationHours = sumHours('CONSULTATION')
+		const plannedHours = round2(
+			supervisionHours + generalHours + consultationHours
+		)
 		let supervision: TariffDiplomaPlan['supervision'] = null
-		if (supervisionHours > 0) {
+		if (plannedHours > 0) {
+			// Кількість робіт — лише з рядків керівника; години — як у тарифікації,
+			// без округлення до цілих робіт (72 год, а не 5 × 16 = 80).
 			const proposedQuota = Math.ceil(
 				supervisionHours / NORM_DIPLOMA_SUPERVISION_HOURS_TOTAL
 			)
 			const currentQuota = context.quotaByTeacher.get(teacherId) ?? null
+			const currentPlannedHours =
+				context.plannedHoursByTeacher.get(teacherId) ?? null
 			const assignedCount =
 				context.assignedSupervisorsByTeacher.get(teacherId) ?? 0
 			supervision = {
 				hours: supervisionHours,
+				generalHours,
+				consultationHours,
+				plannedHours,
+				currentPlannedHours,
 				proposedQuota,
 				currentQuota,
 				assignedCount,
-				change: changeOf(currentQuota, proposedQuota)
-			}
-			if (supervisionHours % NORM_DIPLOMA_SUPERVISION_HOURS_TOTAL !== 0) {
-				warnings.push(
-					`Години керівництва (${supervisionHours}) не кратні ${NORM_DIPLOMA_SUPERVISION_HOURS_TOTAL}: ` +
-						`частину могли розділити з консультантами, квоту округлено вгору до ${proposedQuota}.`
-				)
+				change:
+					currentQuota === null
+						? 'NEW'
+						: currentQuota === proposedQuota &&
+							  currentPlannedHours === plannedHours
+							? 'SAME'
+							: 'DIFFERENT'
 			}
 			if (proposedQuota > NORM_MAX_DIPLOMA_WORKS_PER_TEACHER) {
 				warnings.push(

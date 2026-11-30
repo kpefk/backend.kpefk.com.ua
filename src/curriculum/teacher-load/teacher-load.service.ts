@@ -152,6 +152,11 @@ interface LoadRow {
 	sectionType: CurriculumSectionType
 	/** Кількість членів комісії захисту дипломних робіт (п.20, лише DIPLOMA_PROJECT/QUALIFICATION_WORK_DEFENSE). */
 	diplomaCommitteeSize: number
+	/**
+	 * Чи несе цей компонент комісію захисту: «Захист кваліфікаційної роботи», або
+	 * «Дипломне проєктування», коли окремого захисту в плані немає (одна комісія на групу).
+	 */
+	hostsDiplomaCommittee: boolean
 }
 
 @Injectable()
@@ -277,6 +282,11 @@ export class TeacherLoadService {
 					})
 				: 0
 
+		const planHasDefense = wc.componentTerms.some(
+			t =>
+				t.componentTerm.component.componentType ===
+				'QUALIFICATION_WORK_DEFENSE'
+		)
 		const rows = wc.componentTerms.map((wct): LoadRow => {
 			const t = wct.teacher
 			return {
@@ -331,7 +341,13 @@ export class TeacherLoadService {
 				hasCourseWork: wct.componentTerm.hasCourseWork,
 				hasCourseProject: wct.componentTerm.hasCourseProject,
 				sectionType: wct.componentTerm.component.section.sectionType,
-				diplomaCommitteeSize: wct.diplomaCommitteeSize
+				diplomaCommitteeSize: wct.diplomaCommitteeSize,
+				hostsDiplomaCommittee:
+					wct.componentTerm.component.componentType ===
+						'QUALIFICATION_WORK_DEFENSE' ||
+					(wct.componentTerm.component.componentType ===
+						'DIPLOMA_PROJECT' &&
+						!planHasDefense)
 			}
 		})
 
@@ -1100,7 +1116,7 @@ export class TeacherLoadService {
 		// Персональне керівництво дипломом (16 год/студента) сюди НЕ входить — воно
 		// прив'язане до конкретного студента, а не до групи, і рахується окремо через
 		// DiplomaSupervisionService (додається до підсумку викладача в buildSummary()).
-		const diplomaCommittee = isDiplomaComponent
+		const diplomaCommittee = row.hostsDiplomaCommittee
 			? NORM_DIPLOMA_COMMITTEE_HOURS_PER_MEMBER *
 				diplomaCommitteeSize *
 				studentCount

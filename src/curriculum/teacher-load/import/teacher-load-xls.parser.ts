@@ -150,6 +150,12 @@ export function parseTariffWorkbook(buffer: Buffer): ParsedTariffSheet {
 	)
 	const labColIdx = findColumn(headerRow, c => c.startsWith('Лабораторні'))
 	const totalColIdx = findColumn(headerRow, c => c.startsWith('Всього'))
+	const courseWorkConsultationColIdx = findColumn(headerRow, c =>
+		c.startsWith('КР (консульт')
+	)
+	const courseWorkCheckColIdx = findColumn(headerRow, c =>
+		c.startsWith('КР (перевір')
+	)
 	const hoursAt = (row: string[], idx: number | null): number => {
 		if (idx === null) return 0
 		const value = Number.parseFloat(norm(row[idx]).replace(',', '.'))
@@ -230,6 +236,11 @@ export function parseTariffWorkbook(buffer: Buffer): ParsedTariffSheet {
 				auditory: hoursAt(row, auditoryColIdx),
 				practical: hoursAt(row, practicalColIdx),
 				lab: hoursAt(row, labColIdx),
+				courseWorkConsultation: hoursAt(
+					row,
+					courseWorkConsultationColIdx
+				),
+				courseWorkCheck: hoursAt(row, courseWorkCheckColIdx),
 				total: hoursAt(row, totalColIdx)
 			}
 		})

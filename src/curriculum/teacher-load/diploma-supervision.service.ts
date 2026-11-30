@@ -46,6 +46,17 @@ import { computeDiplomaSupervisionHoursPerAssignee } from './teacher-load.formul
  * Дипломне навантаження викладача за навчальний рік.
  * `effectiveHours` = max(факт, план керівництва) + години рецензування.
  */
+/** Планові години квоти: з тарифікації, якщо збережено, інакше квота × 16. */
+function quotaPlannedHours(q: {
+	maxSupervisions: number
+	plannedHours: Prisma.Decimal | null
+}): number {
+	return (
+		q.plannedHours?.toNumber() ??
+		q.maxSupervisions * NORM_DIPLOMA_SUPERVISION_HOURS_TOTAL
+	)
+}
+
 export interface DiplomaYearlyLoad {
 	actualHours: number
 	plannedHours: number
@@ -282,10 +293,17 @@ export class DiplomaSupervisionService {
 				academicYear,
 				...(teacherIds ? { teacherId: { in: teacherIds } } : {})
 			},
-			select: { teacherId: true, maxSupervisions: true }
+			select: {
+				teacherId: true,
+				maxSupervisions: true,
+				plannedHours: true
+			}
 		})
 		const quotaByTeacher = new Map(
 			quotas.map(q => [q.teacherId, q.maxSupervisions])
+		)
+		const plannedHoursByTeacher = new Map(
+			quotas.map(q => [q.teacherId, quotaPlannedHours(q)])
 		)
 
 		const reviewLoads = await db.diplomaReviewLoad.findMany({
@@ -340,10 +358,7 @@ export class DiplomaSupervisionService {
 			const quota = quotaByTeacher.get(teacherId) ?? null
 			const actualHours = actualHoursByTeacher.get(teacherId) ?? 0
 			const reviewHours = reviewHoursByTeacher.get(teacherId) ?? 0
-			const plannedHours =
-				quota !== null
-					? quota * NORM_DIPLOMA_SUPERVISION_HOURS_TOTAL
-					: 0
+			const plannedHours = plannedHoursByTeacher.get(teacherId) ?? 0
 			result.set(teacherId, {
 				actualHours,
 				plannedHours,
@@ -401,6 +416,8 @@ export class DiplomaSupervisionService {
 			rate: q.teacher.rate.toNumber(),
 			academicYear: q.academicYear,
 			maxSupervisions: q.maxSupervisions,
+			plannedHours: quotaPlannedHours(q),
+			plannedHoursFromTariff: q.plannedHours !== null,
 			assignedCount: countByTeacher.get(q.teacherId) ?? 0,
 			notes: q.notes,
 			updatedAt: q.updatedAt.toISOString()
@@ -423,6 +440,15 @@ export class DiplomaSupervisionService {
 		})
 		if (!teacher) throw new BadRequestException('Викладача не знайдено.')
 
+		const existing = await this.prisma.diplomaSupervisionQuota.findUnique({
+			where: {
+				teacherId_academicYear: {
+					teacherId: dto.teacherId,
+					academicYear: dto.academicYear
+				}
+			},
+			select: { maxSupervisions: true }
+		})
 		const q = await this.prisma.diplomaSupervisionQuota.upsert({
 			where: {
 				teacherId_academicYear: {
@@ -439,7 +465,12 @@ export class DiplomaSupervisionService {
 			},
 			update: {
 				maxSupervisions: dto.maxSupervisions,
-				notes: dto.notes ?? null
+				notes: dto.notes ?? null,
+				// Ручна зміна кількості робіт — планові години знову quota × 16.
+				...(existing !== null &&
+				existing.maxSupervisions !== dto.maxSupervisions
+					? { plannedHours: null }
+					: {})
 			}
 		})
 
@@ -463,6 +494,8 @@ export class DiplomaSupervisionService {
 			rate: teacher.rate.toNumber(),
 			academicYear: q.academicYear,
 			maxSupervisions: q.maxSupervisions,
+			plannedHours: quotaPlannedHours(q),
+			plannedHoursFromTariff: q.plannedHours !== null,
 			assignedCount,
 			notes: q.notes,
 			updatedAt: q.updatedAt.toISOString()
@@ -482,6 +515,7 @@ export class DiplomaSupervisionService {
 		teacherId: string,
 		academicYear: string,
 		maxSupervisions: number,
+		plannedHours: number | null,
 		actorUserId: string
 	): Promise<void> {
 		const assignedCount =
@@ -499,13 +533,14 @@ export class DiplomaSupervisionService {
 				teacherId,
 				academicYear,
 				maxSupervisions,
+				plannedHours,
 				notes: 'Імпорт тарифікації',
 				createdById: actorUserId
 			},
-			update: { maxSupervisions }
+			update: { maxSupervisions, plannedHours }
 		})
 		this.logger.log(
-			`Diploma quota imported: teacher=${teacherId} year=${academicYear} max=${maxSupervisions}`
+			`Diploma quota imported: teacher=${teacherId} year=${academicYear} max=${maxSupervisions} hours=${plannedHours ?? 'quota×16'}`
 		)
 	}
 
@@ -537,11 +572,16 @@ export class DiplomaSupervisionService {
 		quotaByTeacher: Map<string, number>
 		assignedSupervisorsByTeacher: Map<string, number>
 		reviewHoursByTeacher: Map<string, number>
+		plannedHoursByTeacher: Map<string, number>
 	}> {
 		const [quotas, supervisors, reviews] = await Promise.all([
 			this.prisma.diplomaSupervisionQuota.findMany({
 				where: { academicYear },
-				select: { teacherId: true, maxSupervisions: true }
+				select: {
+					teacherId: true,
+					maxSupervisions: true,
+					plannedHours: true
+				}
 			}),
 			this.prisma.diplomaSupervisionAssignment.groupBy({
 				by: ['teacherId'],
@@ -562,6 +602,9 @@ export class DiplomaSupervisionService {
 			),
 			reviewHoursByTeacher: new Map(
 				reviews.map(r => [r.teacherId, r.hours.toNumber()])
+			),
+			plannedHoursByTeacher: new Map(
+				quotas.map(q => [q.teacherId, quotaPlannedHours(q)])
 			)
 		}
 	}

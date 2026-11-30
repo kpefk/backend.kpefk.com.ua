@@ -31,6 +31,10 @@ export interface TariffRowHours {
 	auditory: number
 	practical: number
 	lab: number
+	/** «КР (консультації)» — керівництво курсовою (3 год/здобувача). */
+	courseWorkConsultation: number
+	/** «КР (перевірка)» — перевірка КР (0.33 год/здобувача, двом викладачам). */
+	courseWorkCheck: number
 	total: number
 }
 
@@ -84,7 +88,11 @@ export const TARIFF_MATCH_STATUSES: readonly TariffMatchStatus[] = [
 
 /** Вид дипломного рядка тарифікації (Наказ МОН №686, п.20). */
 export type TariffDiplomaKind =
-	'SUPERVISION' | 'REVIEW' | 'COMMITTEE' | 'CONSULTATION'
+	| 'SUPERVISION'
+	| 'GENERAL_SUPERVISION'
+	| 'REVIEW'
+	| 'COMMITTEE'
+	| 'CONSULTATION'
 
 /** Співвідношення значення з тарифікації зі збереженим у системі. */
 export type TariffDiplomaChange = 'NEW' | 'SAME' | 'DIFFERENT'
@@ -98,8 +106,16 @@ export interface TariffDiplomaPlan {
 	teacherName: string
 	sourceRows: number[]
 	supervision: {
+		/** Години рядків «Керівник кваліфікаційної роботи». */
 		hours: number
-		/** ceil(години / 16): «до 16 год на студента» (п.20). */
+		/** «Загальне керівництво ДП» (1 год/здобувача). */
+		generalHours: number
+		/** Консультування ДП (напр. економічна частина, 2 год/здобувача). */
+		consultationHours: number
+		/** Планові години в річне навантаження: керівництво + загальне + консультування. */
+		plannedHours: number
+		currentPlannedHours: number | null
+		/** ceil(години керівника / 16): «до 16 год на студента» (п.20); 0 — лише консультант. */
 		proposedQuota: number
 		currentQuota: number | null
 		/** Скільки студентів уже призначено цьому викладачеві керівником. */
@@ -113,7 +129,7 @@ export interface TariffDiplomaPlan {
 	} | null
 	/** Лише довідково: години комісії система рахує сама з РНП. */
 	committeeHours: number
-	/** Лише довідково: консультанти ділять з керівником спільні 16 год на студента. */
+	/** Консультування ДП — входить у supervision.plannedHours. */
 	consultationHours: number
 	warnings: string[]
 }

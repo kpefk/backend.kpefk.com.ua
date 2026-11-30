@@ -94,11 +94,41 @@ interface AssignmentEntry {
 	currentTeacherName: string | null
 	isConfirmed: boolean
 	subgroupCount: number
+	/**
+	 * REGULAR — звичайний запис; COURSE_WORK_DEFENSE — друге місце перевірки КР;
+	 * OPTIONAL — нормоконтроль/комісія (основний викладач ОК їх не отримує).
+	 */
+	kind: AssignmentKind
 	lessons: {
 		lessonType: LessonType
 		subgroupNumber: number | null
 		overrideTeacherId: string | null
 	}[]
+}
+
+type AssignmentKind = 'REGULAR' | 'COURSE_WORK_DEFENSE' | 'OPTIONAL'
+
+function assignmentKind(lessonTypes: readonly LessonType[]): AssignmentKind {
+	if (lessonTypes.length === 0) return 'REGULAR'
+	if (lessonTypes.every(t => t === 'COURSE_WORK_DEFENSE'))
+		return 'COURSE_WORK_DEFENSE'
+	if (
+		lessonTypes.every(
+			t => t === 'NORM_CONTROL' || t === 'DIPLOMA_COMMITTEE'
+		)
+	)
+		return 'OPTIONAL'
+	return 'REGULAR'
+}
+
+/** Рядок, де викладач лише перевіряє КР (без консультацій і аудиторних) — другий член. */
+function isCourseWorkCheckerOnly(row: ParsedTariffRow): boolean {
+	const h = row.hours
+	return (
+		h.courseWorkCheck > 0 &&
+		h.courseWorkConsultation === 0 &&
+		h.auditory === 0
+	)
 }
 
 /** Усе, що потрібно для зіставлення рядків одного файлу (завантажується один раз). */
@@ -151,6 +181,10 @@ const DIPLOMA_ROW_META: Record<
 		status: 'DIPLOMA_SUPERVISION',
 		note: 'Керівництво кваліфікаційною роботою: до 16 год на студента (п.20). Квоту керівника буде встановлено за підсумком годин викладача.'
 	},
+	GENERAL_SUPERVISION: {
+		status: 'DIPLOMA_SUPERVISION',
+		note: 'Загальне керівництво ДП: години буде додано до планового дипломного навантаження викладача (без зміни кількості робіт).'
+	},
 	REVIEW: {
 		status: 'DIPLOMA_REVIEW',
 		note: 'Рецензування: до 2 год на студента (п.20). Години буде збережено як окреме річне навантаження викладача.'
@@ -161,7 +195,7 @@ const DIPLOMA_ROW_META: Record<
 	},
 	CONSULTATION: {
 		status: 'DIPLOMA_CONSULTATION',
-		note: 'Консультанти ділять з керівником спільні 16 год на студента (п.20) — призначаються по студентах у березні.'
+		note: 'Консультування ДП: години буде додано до планового дипломного навантаження викладача; по студентах консультантів призначають у березні.'
 	}
 }
 
@@ -456,6 +490,7 @@ export class TeacherLoadImportService {
 						plan.teacherId,
 						dto.academicYear,
 						plan.maxSupervisions,
+						plan.plannedHours ?? null,
 						userId
 					)
 					quotas++
@@ -889,6 +924,9 @@ export class TeacherLoadImportService {
 					: null,
 				isConfirmed: r.status === 'CONFIRMED',
 				subgroupCount: workingTerm?.subgroupCount ?? term.subgroupCount,
+				kind: assignmentKind(
+					r.lessonAssignments.map(l => l.lessonType)
+				),
 				lessons: r.lessonAssignments
 			})
 		}
@@ -1212,6 +1250,23 @@ export class TeacherLoadImportService {
 		>()
 
 		for (const [assignmentId, claimRows] of claimsByAssignment) {
+			const kind = assignmentById.get(assignmentId)?.kind ?? 'REGULAR'
+			// Нормоконтроль/комісія — не частина дисципліни: основний викладач ОК
+			// їх не отримує, призначаються окремо.
+			if (kind === 'OPTIONAL') continue
+			// Друге місце перевірки КР — лише викладачу, який у тарифікації має
+			// «КР (перевірка)» без консультацій (керівник КР уже має перше місце).
+			if (kind === 'COURSE_WORK_DEFENSE') {
+				const checkers = claimRows.filter(isCourseWorkCheckerOnly)
+				const checkerIds = new Set(
+					checkers.map(r => r.matchedTeacherId)
+				)
+				const [checker] = checkers
+				if (checkerIds.size === 1 && checker !== undefined)
+					winnerByAssignment.set(assignmentId, checker)
+				continue
+			}
+
 			const teachersWithRole = (role: TariffTeacherRole): Set<string> =>
 				new Set(
 					claimRows

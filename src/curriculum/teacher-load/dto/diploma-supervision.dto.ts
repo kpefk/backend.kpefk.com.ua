@@ -42,6 +42,10 @@ export class DiplomaQuotaRowDto {
 	rate!: number
 	academicYear!: string
 	maxSupervisions!: number
+	/** Планові години в річне навантаження: з тарифікації або квота × 16. */
+	plannedHours!: number
+	/** true — години взято з тарифікації (керівництво + загальне + консультування). */
+	plannedHoursFromTariff!: boolean
 	/** Скільки студентів реально вже призначено цьому викладачу роллю SUPERVISOR цього року. */
 	assignedCount!: number
 	notes!: string | null

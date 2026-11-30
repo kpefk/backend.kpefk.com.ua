@@ -1736,6 +1736,12 @@ model DiplomaSupervisionQuota {
   /// SUPERVISOR) цього навчального року.
   maxSupervisions Int @map("max_supervisions")
 
+  /// Планові години з тарифікації: керівництво + загальне керівництво ДП +
+  /// консультування (напр. економічна частина). null — maxSupervisions × 16.
+  /// Так години не округлюються до цілих робіт (72, а не 5 × 16 = 80), а
+  /// консультант (maxSupervisions = 0) має свої години до березневого розподілу.
+  plannedHours Decimal? @map("planned_hours") @db.Decimal(7, 2)
+
   notes String?
 
   createdById String @map("created_by_id")
