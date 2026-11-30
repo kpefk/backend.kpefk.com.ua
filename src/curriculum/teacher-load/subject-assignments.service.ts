@@ -36,7 +36,9 @@ import {
 	MIN_SUBGROUP_SIZE,
 	NORM_ATTESTATION_CONSULTATION_HOURS_PER_GROUP,
 	NORM_ATTESTATION_HOURS_PER_STUDENT_PER_MEMBER,
+	NORM_COURSE_WORK_DEFENSE_HOURS_PER_STUDENT,
 	NORM_DIPLOMA_COMMITTEE_HOURS_PER_MEMBER,
+	NORM_DIPLOMA_NORM_CONTROL_HOURS_PER_STUDENT,
 	NORM_MAX_DIPLOMA_WORKS_PER_TEACHER,
 	NORM_MAX_DISCIPLINES,
 	NORM_TEACHING_HOURS_PER_RATE,
@@ -58,6 +60,32 @@ import {
  * СПРС і семестрові консультації з РНП (у тарифікації коледжу їх немає).
  */
 const NON_TEACHER_LESSON_TYPES: LessonType[] = ['SPRS', 'CONSULTATION']
+
+/**
+ * Види, які можуть лишатися без викладача на момент наказу (лише попередження):
+ * комісія захисту диплома, другий перевіряючий КР і нормоконтроль. Записи з ЛИШЕ
+ * цими видами створюються без основного викладача — призначаються окремо.
+ */
+const OPTIONAL_LESSON_TYPES: LessonType[] = [
+	'DIPLOMA_COMMITTEE',
+	'COURSE_WORK_DEFENSE',
+	'NORM_CONTROL'
+]
+
+/**
+ * Суфікс ключа збереження для окремих записів, що ділять (термін, група) з іншими:
+ * інакше їхній порожній основний викладач перетер би викладача курсової при
+ * перегенерації.
+ */
+function separateSubjectSuffix(
+	lessonTypes: readonly LessonType[]
+): string | null {
+	if (lessonTypes.length === 0) return null
+	if (lessonTypes.every(t => t === 'NORM_CONTROL')) return ':norm-control'
+	if (lessonTypes.every(t => t === 'COURSE_WORK_DEFENSE'))
+		return ':course-work-defense'
+	return null
+}
 
 const TEACHER_SELECT = {
 	id: true,
@@ -224,7 +252,11 @@ export class SubjectAssignmentsService {
 		const savedOverride = new Map<string, string | null>()
 
 		for (const sa of existingSubjects) {
-			const sk = `${sa.curriculumComponentTermId}:${sa.groupId ?? 'stream'}`
+			const sk =
+				`${sa.curriculumComponentTermId}:${sa.groupId ?? 'stream'}` +
+				(separateSubjectSuffix(
+					sa.lessonAssignments.map(la => la.lessonType)
+				) ?? '')
 			savedPrimary.set(sk, sa.primaryTeacherId)
 			for (const la of sa.lessonAssignments) {
 				if (la.overrideTeacherId !== null) {
@@ -547,6 +579,87 @@ export class SubjectAssignmentsService {
 							savedOverride.get(
 								`${sk}:COURSE_WORK_SUPERVISION:null`
 							) ?? null
+					})
+
+					// Перевірка КР (0.33 год/здобувача): перше місце — керівник КР (цей
+					// запис), друге — окремий запис без викладача, призначається іншому.
+					const defenseHours = Math.round(
+						NORM_COURSE_WORK_DEFENSE_HOURS_PER_STUDENT *
+							studentCount
+					)
+					if (defenseHours > 0) {
+						lessonRows.push({
+							id: randomUUID(),
+							subjectAssignmentId: saId,
+							lessonType: 'COURSE_WORK_DEFENSE',
+							subgroupNumber: null,
+							hours: defenseHours,
+							overrideTeacherId:
+								savedOverride.get(
+									`${sk}:COURSE_WORK_DEFENSE:null`
+								) ?? null
+						})
+
+						const secondSk = `${sk}:course-work-defense`
+						const secondId = randomUUID()
+						subjectRows.push({
+							id: secondId,
+							workingCurriculumId,
+							curriculumComponentTermId: termId,
+							groupId: gid,
+							academicYear: year,
+							primaryTeacherId:
+								savedPrimary.get(secondSk) ?? null,
+							assignedById: userId,
+							status: 'DRAFT'
+						})
+						lessonRows.push({
+							id: randomUUID(),
+							subjectAssignmentId: secondId,
+							lessonType: 'COURSE_WORK_DEFENSE',
+							subgroupNumber: null,
+							hours: defenseHours,
+							overrideTeacherId:
+								savedOverride.get(
+									`${secondSk}:COURSE_WORK_DEFENSE:null`
+								) ?? null
+						})
+					}
+				}
+			}
+
+			// ── Per-group subjects: нормоконтроль дипломних робіт ─────────────────────
+			// 1 год на здобувача, один викладач. Лише на «Дипломному проєктуванні» —
+			// на «Захисті» не дублюємо (у тарифікації один рядок на групу).
+			if (componentType === 'DIPLOMA_PROJECT') {
+				for (const gid of groupIds) {
+					const studentCount = studentCountByGroup.get(gid) ?? 0
+					const normControlHours = Math.round(
+						NORM_DIPLOMA_NORM_CONTROL_HOURS_PER_STUDENT *
+							studentCount
+					)
+					if (normControlHours === 0) continue
+
+					const sk = `${termId}:${gid}:norm-control`
+					const saId = randomUUID()
+					subjectRows.push({
+						id: saId,
+						workingCurriculumId,
+						curriculumComponentTermId: termId,
+						groupId: gid,
+						academicYear: year,
+						primaryTeacherId: savedPrimary.get(sk) ?? null,
+						assignedById: userId,
+						status: 'DRAFT'
+					})
+					lessonRows.push({
+						id: randomUUID(),
+						subjectAssignmentId: saId,
+						lessonType: 'NORM_CONTROL',
+						subgroupNumber: null,
+						hours: normControlHours,
+						overrideTeacherId:
+							savedOverride.get(`${sk}:NORM_CONTROL:null`) ?? null
 					})
 				}
 			}
@@ -980,8 +1093,14 @@ export class SubjectAssignmentsService {
 										}
 									}
 								},
+								// Комісію й нормоконтроль не чіпаємо — вони теж без
+								// основного викладача, але є навантаженням.
 								lessonAssignments: {
-									none: { lessonType: 'DIPLOMA_COMMITTEE' }
+									none: {
+										lessonType: {
+											in: OPTIONAL_LESSON_TYPES
+										}
+									}
 								}
 							}
 						})
@@ -1017,9 +1136,9 @@ export class SubjectAssignmentsService {
 					}
 
 					// C0 [HARD BLOCK]: усі DRAFT мають призначеного основного викладача.
-					// Виняток — комісії захисту кваліфікаційних робіт (лише місця
-					// DIPLOMA_COMMITTEE): їхній склад формується навесні, тож наказ,
-					// підписаний до 01.09, не може його знати — це SOFT WARN нижче.
+					// Виняток — записи лише з OPTIONAL_LESSON_TYPES (комісія захисту диплома,
+					// другий перевіряючий КР, нормоконтроль): склад комісії формується
+					// навесні, решту можна призначити пізніше — це SOFT WARN нижче.
 					const unassignedCount =
 						await tx.teacherLoadSubjectAssignment.count({
 							where: {
@@ -1032,7 +1151,7 @@ export class SubjectAssignmentsService {
 										lessonAssignments: {
 											some: {
 												lessonType: {
-													not: 'DIPLOMA_COMMITTEE'
+													notIn: OPTIONAL_LESSON_TYPES
 												}
 											}
 										}
@@ -1064,6 +1183,40 @@ export class SubjectAssignmentsService {
 						warnings.push(
 							`Склад комісій захисту кваліфікаційних робіт не визначено (груп: ${unfilledCommittees}). ` +
 								'Години комісії не враховано в навантаженні викладачів, доки не призначено членів комісії.'
+						)
+					}
+
+					const countUnfilled = (
+						lessonType: LessonType
+					): Promise<number> =>
+						tx.teacherLoadSubjectAssignment.count({
+							where: {
+								workingCurriculumId,
+								status: 'DRAFT',
+								primaryTeacherId: null,
+								lessonAssignments: {
+									some: {
+										lessonType,
+										overrideTeacherId: null
+									}
+								}
+							}
+						})
+					const unfilledDefense = await countUnfilled(
+						'COURSE_WORK_DEFENSE'
+					)
+					if (unfilledDefense > 0) {
+						warnings.push(
+							`Не призначено другого викладача для перевірки курсових робіт (записів: ${unfilledDefense}). ` +
+								'Ці години не враховано в навантаженні, доки викладача не призначено.'
+						)
+					}
+					const unfilledNormControl =
+						await countUnfilled('NORM_CONTROL')
+					if (unfilledNormControl > 0) {
+						warnings.push(
+							`Не призначено нормоконтролера дипломних робіт (груп: ${unfilledNormControl}). ` +
+								'Ці години не враховано в навантаженні, доки викладача не призначено.'
 						)
 					}
 

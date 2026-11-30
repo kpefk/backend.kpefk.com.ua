@@ -3,6 +3,7 @@ import type {
 	ComponentType,
 	CurriculumSectionType,
 	ExamFormat,
+	LessonType,
 	LoadDistributionMode,
 	PracticeType,
 	TermControlForm
@@ -42,8 +43,66 @@ import {
 
 // ─── Internal types ───────────────────────────────────────────────────────────
 
+type HoursCategory = Exclude<keyof TotalHoursDto, 'subtotal'>
+
+/** Ключ групи «без викладача» у зведенні за призначеннями. */
+const UNASSIGNED_KEY = 'unassigned'
+
+/**
+ * До якої колонки зведення належить вид заняття з призначень. null — не
+ * навантаження викладача (СПРС і консультації РНП у старих записах).
+ */
+const LESSON_CATEGORY: Record<LessonType, HoursCategory | null> = {
+	LECTURE: 'lecture',
+	PRACTICE: 'practicalLab',
+	LAB: 'practicalLab',
+	SEMINAR: 'seminar',
+	CONSULTATION: null,
+	SPRS: null,
+	SEMESTER_CONTROL: 'controlAndExam',
+	CONTROL_WORKS_CHECK: 'controlAndExam',
+	PRE_CONTROL_CONSULTATION: 'controlAndExam',
+	ATTESTATION_CONSULTATION: 'controlAndExam',
+	PRACTICE_SUPERVISION: 'practiceSupervision',
+	COURSE_WORK_SUPERVISION: 'courseWorkSupervision',
+	COURSE_WORK_DEFENSE: 'courseWorkDefense',
+	DIPLOMA_COMMITTEE: 'diplomaCommittee',
+	ATTESTATION_COMMITTEE: 'diplomaCommittee',
+	NORM_CONTROL: 'normControl'
+}
+
+function emptyTotals(): TotalHoursDto {
+	return {
+		lecture: 0,
+		practicalLab: 0,
+		seminar: 0,
+		independent: 0,
+		examPrep: 0,
+		controlAndExam: 0,
+		practiceSupervision: 0,
+		courseWorkSupervision: 0,
+		diplomaCommittee: 0,
+		courseWorkDefense: 0,
+		normControl: 0,
+		subtotal: 0
+	}
+}
+
+const TEACHER_ROW_SELECT = {
+	id: true,
+	firstName: true,
+	lastName: true,
+	middleName: true,
+	skillName: true,
+	positionName: true,
+	universityFacultyChairFullName: true,
+	universityFacultyChairShortName: true,
+	rate: true
+} as const
+
 /** Плоский рядок, що описує один компонент-семестр для зведення навантаження. */
 interface LoadRow {
+	componentTermId: string
 	teacherId: string | null
 	teacher: {
 		id: string
@@ -221,6 +280,7 @@ export class TeacherLoadService {
 		const rows = wc.componentTerms.map((wct): LoadRow => {
 			const t = wct.teacher
 			return {
+				componentTermId: wct.componentTermId,
 				teacherId: wct.teacherId,
 				teacher:
 					t !== null
@@ -275,7 +335,11 @@ export class TeacherLoadService {
 			}
 		})
 
-		const entries = this.groupAndAggregate(rows)
+		// Якщо розподіл уже згенеровано — рахуємо за призначеннями (хто реально веде
+		// кожне заняття, підгрупу, місце комісії); інакше — за викладачем компонента РНП.
+		const entries =
+			(await this.buildEntriesFromAssignments(id, rows)) ??
+			this.groupAndAggregate(rows)
 		await this.applyDiplomaSupervisionHours(entries, id)
 
 		return {
@@ -390,32 +454,52 @@ export class TeacherLoadService {
 		})
 		if (!teacher) throw new NotFoundException('Викладача не знайдено.')
 
-		const [componentTermRows, diplomaRows] = await Promise.all([
-			this.prisma.workingCurriculumComponentTerm.findMany({
-				where: {
-					teacherId,
-					...(academicYear
-						? { workingCurriculum: { academicYear } }
-						: {})
-				},
-				select: { workingCurriculumId: true },
-				distinct: ['workingCurriculumId']
-			}),
-			// Викладач, який ЛИШЕ керує дипломами в плані (без wct.teacherId в
-			// жодному іншому компоненті), інакше ніколи б не потрапив у список планів.
-			this.prisma.diplomaSupervisionAssignment.findMany({
-				where: {
-					teacherId,
-					...(academicYear ? { academicYear } : {})
-				},
-				select: { workingCurriculumId: true },
-				distinct: ['workingCurriculumId']
-			})
-		])
+		const [componentTermRows, diplomaRows, assignmentRows] =
+			await Promise.all([
+				this.prisma.workingCurriculumComponentTerm.findMany({
+					where: {
+						teacherId,
+						...(academicYear
+							? { workingCurriculum: { academicYear } }
+							: {})
+					},
+					select: { workingCurriculumId: true },
+					distinct: ['workingCurriculumId']
+				}),
+				// Викладач, який ЛИШЕ керує дипломами в плані (без wct.teacherId в
+				// жодному іншому компоненті), інакше ніколи б не потрапив у список планів.
+				this.prisma.diplomaSupervisionAssignment.findMany({
+					where: {
+						teacherId,
+						...(academicYear ? { academicYear } : {})
+					},
+					select: { workingCurriculumId: true },
+					distinct: ['workingCurriculumId']
+				}),
+				// Плани, де викладач є в призначеннях (основний або заміна заняття — місце
+				// комісії, друга перевірка КР, нормоконтроль, підгрупа), навіть якщо в РНП
+				// компонент записано на іншого.
+				this.prisma.teacherLoadSubjectAssignment.findMany({
+					where: {
+						...(academicYear ? { academicYear } : {}),
+						OR: [
+							{ primaryTeacherId: teacherId },
+							{
+								lessonAssignments: {
+									some: { overrideTeacherId: teacherId }
+								}
+							}
+						]
+					},
+					select: { workingCurriculumId: true },
+					distinct: ['workingCurriculumId']
+				})
+			])
 		const wcIds = [
 			...new Set([
 				...componentTermRows.map(r => r.workingCurriculumId),
-				...diplomaRows.map(r => r.workingCurriculumId)
+				...diplomaRows.map(r => r.workingCurriculumId),
+				...assignmentRows.map(r => r.workingCurriculumId)
 			])
 		]
 
@@ -689,15 +773,25 @@ export class TeacherLoadService {
 							}
 						}
 					}
+				},
+				// Групи — щоб розрізняти кілька планів однієї ОПП (3 і 4 курс).
+				groupSnapshots: {
+					where: { isActive: true },
+					select: { group: { select: { name: true } } }
 				}
 			}
 		})
 		return new Map(
 			wcs.map(wc => {
 				const prog = wc.version.curriculum.program
+				const groups = [
+					...new Set(wc.groupSnapshots.map(g => g.group.name))
+				].sort((a, b) => a.localeCompare(b, 'uk', { numeric: true }))
+				const groupPart =
+					groups.length > 0 ? `, гр. ${groups.join(', ')}` : ''
 				return [
 					wc.id,
-					`${prog.specialty.code} ${prog.name} (${wc.academicYear})`
+					`${prog.specialty.code} ${prog.name} (${wc.academicYear}${groupPart})`
 				]
 			})
 		)
@@ -730,6 +824,145 @@ export class TeacherLoadService {
 	}
 
 	// ── Private helpers ────────────────────────────────────────────────────────
+
+	/**
+	 * Зведення за згенерованими призначеннями: кожне заняття йде ефективному
+	 * викладачу (override ?? основний). Так враховуються підгрупи, заміни, місця
+	 * комісій, другий перевіряючий КР і нормоконтроль — їх не виразити одним
+	 * викладачем компонента в РНП. null — у плані ще немає призначень.
+	 */
+	private async buildEntriesFromAssignments(
+		workingCurriculumId: string,
+		rows: LoadRow[]
+	): Promise<TeacherLoadEntryDto[] | null> {
+		const subjects =
+			await this.prisma.teacherLoadSubjectAssignment.findMany({
+				where: { workingCurriculumId },
+				select: {
+					curriculumComponentTermId: true,
+					primaryTeacherId: true,
+					lessonAssignments: {
+						select: {
+							lessonType: true,
+							hours: true,
+							overrideTeacherId: true
+						}
+					}
+				}
+			})
+		if (subjects.length === 0) return null
+
+		// teacherKey (UNASSIGNED_KEY = без викладача) → termId → години
+		const totals = new Map<string, Map<string, TotalHoursDto>>()
+		for (const sa of subjects) {
+			for (const la of sa.lessonAssignments) {
+				const category = LESSON_CATEGORY[la.lessonType]
+				if (category === null) continue
+				const key =
+					la.overrideTeacherId ??
+					sa.primaryTeacherId ??
+					UNASSIGNED_KEY
+				let byTerm = totals.get(key)
+				if (byTerm === undefined) {
+					byTerm = new Map()
+					totals.set(key, byTerm)
+				}
+				let t = byTerm.get(sa.curriculumComponentTermId)
+				if (t === undefined) {
+					t = emptyTotals()
+					byTerm.set(sa.curriculumComponentTermId, t)
+				}
+				t[category] += la.hours
+				t.subtotal += la.hours
+			}
+		}
+
+		const teacherIds = [...totals.keys()].filter(k => k !== UNASSIGNED_KEY)
+		const teachers =
+			teacherIds.length > 0
+				? await this.prisma.teacher.findMany({
+						where: { id: { in: teacherIds } },
+						select: TEACHER_ROW_SELECT
+					})
+				: []
+		const teacherById = new Map(
+			teachers.map(t => [
+				t.id,
+				{
+					id: t.id,
+					firstName: t.firstName,
+					lastName: t.lastName,
+					middleName: t.middleName,
+					skillName: t.skillName,
+					positionName: t.positionName,
+					departmentName:
+						t.universityFacultyChairShortName ??
+						t.universityFacultyChairFullName ??
+						null,
+					rate: t.rate.toNumber()
+				}
+			])
+		)
+
+		// Порядок викладачів — за першою появою в порядку РНП, «без викладача» в кінці.
+		const order: string[] = []
+		for (const row of rows) {
+			for (const [key, byTerm] of totals) {
+				if (byTerm.has(row.componentTermId) && !order.includes(key))
+					order.push(key)
+			}
+		}
+		const sortedKeys = [
+			...order.filter(k => k !== UNASSIGNED_KEY),
+			...(order.includes(UNASSIGNED_KEY) ? [UNASSIGNED_KEY] : [])
+		]
+
+		const entries: TeacherLoadEntryDto[] = []
+		for (const key of sortedKeys) {
+			const byTerm = totals.get(key)
+			if (byTerm === undefined) continue
+			const teacher =
+				key === UNASSIGNED_KEY ? null : (teacherById.get(key) ?? null)
+			if (key !== UNASSIGNED_KEY && teacher === null) continue
+
+			const teacherRows: LoadRow[] = []
+			const components: LoadComponentDto[] = []
+			for (const row of rows) {
+				const totalHours = byTerm.get(row.componentTermId)
+				if (totalHours === undefined || totalHours.subtotal === 0)
+					continue
+				teacherRows.push({
+					...row,
+					teacherId: teacher?.id ?? null,
+					teacher
+				})
+				components.push({
+					componentCode: row.componentCode,
+					componentName: row.componentName,
+					semesterNumber: row.semesterNumber,
+					groupCount: row.groupCount,
+					studentCount: row.studentCount,
+					hoursPerGroup: {
+						lecture: row.lecture,
+						practicalLab: row.practical + row.lab,
+						seminar: row.seminar,
+						independent: row.independent,
+						examPrep: row.examPrep
+					},
+					totalHours
+				})
+			}
+			if (components.length === 0) continue
+
+			entries.push({
+				teacher:
+					teacher !== null ? this.mapTeacherSummary(teacher) : null,
+				summary: this.buildSummary(teacherRows, components),
+				components
+			})
+		}
+		return entries
+	}
 
 	private groupAndAggregate(rows: LoadRow[]): TeacherLoadEntryDto[] {
 		const groupOrder: Array<string | null> = []
@@ -883,6 +1116,8 @@ export class TeacherLoadService {
 			practiceSupervision,
 			courseWorkSupervision,
 			diplomaCommittee,
+			courseWorkDefense: 0,
+			normControl: 0,
 			subtotal:
 				lectureTotal +
 				practicalLabTotal +
@@ -921,7 +1156,9 @@ export class TeacherLoadService {
 				c.totalHours.controlAndExam +
 				c.totalHours.practiceSupervision +
 				c.totalHours.courseWorkSupervision +
-				c.totalHours.diplomaCommittee,
+				c.totalHours.diplomaCommittee +
+				c.totalHours.courseWorkDefense +
+				c.totalHours.normControl,
 			0
 		)
 
