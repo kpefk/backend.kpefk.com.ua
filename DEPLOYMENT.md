@@ -175,6 +175,11 @@ Redis зберігає лише сесії (префікс `SESSION_FOLDER`); в
 
 ### 6.1 Backend (Environment, runtime)
 
+> **Де вони фактично лежать (production, станом на 2026-12-01):** основний набір —
+> файл на хості `/opt/kpefk/backend/.env.production`, змонтований BIND-ом у
+> `/app/.env.production` (Advanced → Volumes); поле Dokploy **Environment** містить лише
+> `FIREBASE_*`. Змінні з Dokploy мають пріоритет над файлом (dotenv без `override`).
+
 Валідуються Zod-схемою на старті (`src/config/env.validation.ts`): без обов'язкової
 змінної контейнер не стартує й Dokploy показує помилку в логах.
 
@@ -208,6 +213,8 @@ Redis зберігає лише сесії (префікс `SESSION_FOLDER`); в
 | `EDEBO_CODE` | так | `563` | ні |
 | `EDBO_BASE_URL` | так | `http://edbo-proxy:8080/data/EDEBOWebApi` | ні |
 | `EDBO_APP_KEY` / `EDBO_USER_LOGIN` / `EDBO_USER_PASSWORD` | так | облікові дані ЄДЕБО | **так** |
+| `FIREBASE_PROJECT_NUMBER` | ні (разом з наступною) | `220928379095` — мобільний застосунок проходить App Check замість reCAPTCHA | ні |
+| `FIREBASE_APP_CHECK_APP_IDS` | ні (разом з попередньою) | `1:220928379095:android:9080d31b27b66901d30892` (iOS — через кому) | ні |
 | `VSTUP_INTEGRATION_KEY` | ні | ≥ 32 символи; порожньо — маршрути інтеграції вимкнено | **так** |
 | `PRISMA_MIGRATE_ON_START` | ні | `true` (дефолт) | ні |
 

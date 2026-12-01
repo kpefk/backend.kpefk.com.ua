@@ -7,6 +7,8 @@ import { EdboModule } from '@/edbo/core/edbo.module'
 import { MailService } from '@/libs/mail/mail.service'
 import { UserService } from '@/user/user.service'
 
+import { AppCheckModule } from './app-check/app-check.module'
+import { AppCheckVerifier } from './app-check/app-check.verifier'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { PasswordRecoveryModule } from './password-recovery/password-recovery.module'
@@ -17,9 +19,9 @@ import { TwoFactorController } from './two-factor-auth/two-factor.controller'
 @Module({
 	imports: [
 		GoogleRecaptchaModule.forRootAsync({
-			imports: [ConfigModule],
+			imports: [ConfigModule, AppCheckModule],
 			useFactory: getRecaptchaConfig,
-			inject: [ConfigService]
+			inject: [ConfigService, AppCheckVerifier]
 		}),
 		PasswordRecoveryModule,
 		EdboModule

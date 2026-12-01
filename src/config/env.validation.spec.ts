@@ -48,6 +48,29 @@ describe('envSchema', () => {
 		expect(issuePaths(baseEnv)).toEqual([])
 	})
 
+	it('Firebase App Check: порожні значення вимикають, половина конфігу — помилка', () => {
+		expect(
+			issuePaths({
+				...baseEnv,
+				FIREBASE_PROJECT_NUMBER: '',
+				FIREBASE_APP_CHECK_APP_IDS: ''
+			})
+		).toEqual([])
+		expect(
+			issuePaths({
+				...baseEnv,
+				FIREBASE_PROJECT_NUMBER: '123456789012',
+				FIREBASE_APP_CHECK_APP_IDS: '1:123456789012:android:abc'
+			})
+		).toEqual([])
+		expect(
+			issuePaths({ ...baseEnv, FIREBASE_PROJECT_NUMBER: '123456789012' })
+		).toContain('FIREBASE_APP_CHECK_APP_IDS')
+		expect(
+			issuePaths({ ...baseEnv, FIREBASE_PROJECT_NUMBER: 'my-project' })
+		).toContain('FIREBASE_PROJECT_NUMBER')
+	})
+
 	it('вимагає SESSION_SECURE=true у production', () => {
 		expect(issuePaths({ ...baseEnv, NODE_ENV: 'production' })).toContain(
 			'SESSION_SECURE'

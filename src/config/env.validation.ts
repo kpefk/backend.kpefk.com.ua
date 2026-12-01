@@ -101,6 +101,15 @@ const envShape = z.looseObject({
 	GOOGLE_DRIVE_PRIVATE_KEY: required('GOOGLE_DRIVE_PRIVATE_KEY'),
 	GOOGLE_DRIVE_FOLDER_ID: required('GOOGLE_DRIVE_FOLDER_ID'),
 
+	// ── Firebase App Check (мобільний застосунок) ───────────────────
+	/** Номер (не ID) Firebase-проєкту; разом з App IDs вмикає мобільну заміну reCAPTCHA. */
+	FIREBASE_PROJECT_NUMBER: z
+		.string()
+		.regex(/^\d*$/, 'FIREBASE_PROJECT_NUMBER має бути числом')
+		.optional(),
+	/** Дозволені Firebase App ID через кому (Android, iOS). */
+	FIREBASE_APP_CHECK_APP_IDS: z.string().optional(),
+
 	// ── ЄДЕБО ────────────────────────────────────────────────────────
 	EDEBO_CODE: numericString('EDEBO_CODE'),
 	EDBO_BASE_URL: z.url({ message: 'EDBO_BASE_URL має бути URL' }),
@@ -120,6 +129,18 @@ const envShape = z.looseObject({
  * Міжпольові правила, які не виражаються схемою окремої змінної.
  */
 export const envSchema = envShape.superRefine((env, ctx) => {
+	// Половина конфігу App Check мовчки вимкнула б мобільний вхід у production.
+	if (
+		Boolean(env.FIREBASE_PROJECT_NUMBER) !==
+		Boolean(env.FIREBASE_APP_CHECK_APP_IDS?.trim())
+	) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['FIREBASE_APP_CHECK_APP_IDS'],
+			message:
+				'FIREBASE_PROJECT_NUMBER і FIREBASE_APP_CHECK_APP_IDS задаються разом'
+		})
+	}
 	// Production обслуговується лише по HTTPS: кука сесії без Secure пішла б
 	// відкритим каналом при будь-якому випадковому HTTP-запиті.
 	if (env.NODE_ENV === 'production' && env.SESSION_SECURE !== 'true') {
