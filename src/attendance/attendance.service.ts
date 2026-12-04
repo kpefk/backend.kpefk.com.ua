@@ -43,7 +43,7 @@ export interface Actor {
 	role: UserRole
 }
 
-interface RosterStudent {
+export interface RosterStudent {
 	studentId: string
 	fullName: string
 	userId: string | null
@@ -710,7 +710,8 @@ export class AttendanceService {
 
 	// ── Internal: roster ────────────────────────────────────────────────────────
 
-	private async buildRoster(
+	/** Склад заняття: активні студенти групи (або підгрупи дисципліни). */
+	public async buildRoster(
 		groupId: string,
 		componentTermId: string,
 		subgroupNumber: number

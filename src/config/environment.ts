@@ -26,6 +26,13 @@ export interface EnvironmentPolicy {
 	 * здобувачів. Перемикача немає свідомо: це не налаштування, а запобіжник.
 	 */
 	readonly allowEdboWrites: boolean
+	/**
+	 * Чи дозволені зміни в Google Classroom (створення курсів, склад, архівація).
+	 *
+	 * Лише production. Workspace `kpefk.com.ua` один на всі тіри, тож курс,
+	 * створений з dev або staging, — справжній курс зі справжніми студентами.
+	 */
+	readonly allowGoogleClassroomWrites: boolean
 	/** Swagger-документація API. Закрита в production, щоб не світити поверхню API. */
 	readonly exposeSwagger: boolean
 	/** Перевірка reCAPTCHA на публічних формах. */
@@ -46,6 +53,7 @@ export interface EnvironmentPolicy {
 const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 	development: {
 		allowEdboWrites: false,
+		allowGoogleClassroomWrites: false,
 		exposeSwagger: true,
 		enforceRecaptcha: false,
 		secureMailTransport: false,
@@ -57,6 +65,7 @@ const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 		// Staging працює на копії реальних даних і з реальними обліковими
 		// даними ЄДЕБО — записи заборонені так само жорстко, як і в dev.
 		allowEdboWrites: false,
+		allowGoogleClassroomWrites: false,
 		exposeSwagger: true,
 		enforceRecaptcha: false,
 		// Staging ходить у справжній SMTP, тож TLS обов'язковий. Щоб листи не
@@ -68,6 +77,7 @@ const POLICIES: Record<AppEnvironment, EnvironmentPolicy> = {
 	},
 	production: {
 		allowEdboWrites: true,
+		allowGoogleClassroomWrites: true,
 		exposeSwagger: false,
 		enforceRecaptcha: true,
 		secureMailTransport: true,

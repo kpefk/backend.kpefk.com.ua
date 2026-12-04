@@ -26,6 +26,7 @@ const baseEnv: Record<string, string> = {
 	GOOGLE_CLIENT_ID: 'client-id',
 	GOOGLE_CLIENT_SECRET: 'client-secret',
 	GOOGLE_WORKSPACE_ADMIN: 'admin@example.com',
+	GOOGLE_CLASSROOM_OWNER: 'classroom@example.com',
 	GOOGLE_DRIVE_CLIENT_EMAIL: 'drive@example.com',
 	GOOGLE_DRIVE_PRIVATE_KEY: 'key',
 	GOOGLE_DRIVE_FOLDER_ID: 'folder',

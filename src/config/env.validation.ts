@@ -95,6 +95,13 @@ const envShape = z.looseObject({
 	GOOGLE_WORKSPACE_ADMIN: z.email({
 		message: 'GOOGLE_WORKSPACE_ADMIN має бути email-адресою'
 	}),
+	/**
+	 * Користувач Workspace — власник усіх курсів Google Classroom, створених
+	 * MyKPEFK (викладачі — співвикладачі). Сервісний акаунт власником бути не може.
+	 */
+	GOOGLE_CLASSROOM_OWNER: z.email({
+		message: 'GOOGLE_CLASSROOM_OWNER має бути email-адресою'
+	}),
 	GOOGLE_DRIVE_CLIENT_EMAIL: z.email({
 		message: 'GOOGLE_DRIVE_CLIENT_EMAIL має бути email-адресою'
 	}),

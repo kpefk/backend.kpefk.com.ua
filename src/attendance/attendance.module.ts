@@ -30,6 +30,11 @@ import { StudentJournalService } from './student-journal.service'
 		StudentJournalService,
 		GroupAccessService
 	],
-	exports: [AttendanceSummaryService, JournalFinalsService]
+	exports: [
+		AttendanceSummaryService,
+		JournalFinalsService,
+		AttendanceService,
+		JournalGridService
+	]
 })
 export class AttendanceModule {}

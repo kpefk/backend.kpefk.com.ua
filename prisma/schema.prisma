@@ -57,6 +57,7 @@ model User {
   /// Спеціальності, закріплені за завідувачем відділення (роль HEAD_OF_DEPARTMENT):
   /// визначають групи, доступні йому на сторінці «Моя група».
   supervisedSpecialties           DepartmentHeadSpecialty[]
+  createdGoogleClassroomCourses   GoogleClassroomCourse[]        @relation("GoogleClassroomCourseCreatedBy")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -272,6 +273,7 @@ model Group {
   journalColumns               JournalColumn[]
   gradeSheets                  GradeSheet[]
   surveyTargets                SurveyTargetGroup[]
+  googleClassroomCourses       GoogleClassroomCourse[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -378,6 +380,7 @@ model Teacher {
   scheduleEntries               ScheduleEntry[]
   substitutionReplacements      ScheduleSubstitution[]           @relation("SubstitutionTeacher")
   lessonSessions                LessonSession[]
+  ownedGoogleClassroomCourses   GoogleClassroomCourse[]          @relation("GoogleClassroomCourseOwner")
 
   @@map("teachers")
 }
@@ -896,13 +899,14 @@ model CurriculumComponent {
   parentComponent   CurriculumComponent?  @relation("ComponentAlternatives", fields: [parentComponentId], references: [id], onDelete: SetNull)
   alternatives      CurriculumComponent[] @relation("ComponentAlternatives")
 
-  terms              CurriculumComponentTerm[]
-  annualGrades       AnnualGrade[]
-  planItems          StudentIndividualPlanItem[]
-  groupSelections    GroupElectiveSelection[]
-  offerings          ElectiveOffering[]
-  electiveSelections StudentElectiveSelection[]
-  displayProjections CurriculumComponentDisplayInSection[]
+  terms                  CurriculumComponentTerm[]
+  annualGrades           AnnualGrade[]
+  planItems              StudentIndividualPlanItem[]
+  groupSelections        GroupElectiveSelection[]
+  offerings              ElectiveOffering[]
+  electiveSelections     StudentElectiveSelection[]
+  displayProjections     CurriculumComponentDisplayInSection[]
+  googleClassroomCourses GoogleClassroomCourse[]
 
   @@index([sectionId])
   @@index([electiveBlockId])
@@ -3232,4 +3236,65 @@ model AdmissionApplication {
   @@index([admissionYear])
   @@index([personCodeU])
   @@map("admission_applications")
+}
+
+// ╔══════════════════════════════════════════════════════════════════════════════╗
+// ║                          GOOGLE CLASSROOM                                   ║
+// ╚══════════════════════════════════════════════════════════════════════════════╝
+
+/// Стан курсу Google Classroom, створеного MyKPEFK.
+enum GoogleClassroomCourseState {
+  ACTIVE // Активний: склад синхронізується щоночі
+  ARCHIVED // Заархівований (кінець навчального року) — склад більше не чіпаємо
+}
+
+/// Курс Google Classroom дисципліни групи на навчальний рік.
+/// MyKPEFK — джерело структури: курс створює керівництво з навантаження
+/// (TeacherLoadSubjectAssignment, CONFIRMED), склад студентів звіряється з групою
+/// (або підгрупою). Курс охоплює всі семестри дисципліни в навчальному році,
+/// тому ключ — компонент, а не семестр. Курси, створені викладачами вручну,
+/// свідомо не прив'язуються. Власник курсу — службовий користувач
+/// (GOOGLE_CLASSROOM_OWNER), викладачі — співвикладачі.
+model GoogleClassroomCourse {
+  id String @id @default(uuid())
+
+  googleCourseId String  @unique @map("google_course_id")
+  /// Посилання на курс у Classroom (alternateLink).
+  alternateLink  String? @map("alternate_link")
+  name           String  @db.VarChar(750)
+
+  groupId String @map("group_id")
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  componentId String              @map("component_id")
+  component   CurriculumComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  academicYear   String @map("academic_year")
+  /// 0 — уся група; N — окремий курс підгрупи (підгрупи ведуть різні викладачі).
+  subgroupNumber Int    @default(0) @map("subgroup_number")
+
+  /// Основний викладач (з навантаження), співвикладач курсу. Власник курсу в
+  /// Classroom — службовий користувач GOOGLE_CLASSROOM_OWNER; назва поля історична.
+  ownerTeacherId String  @map("owner_teacher_id")
+  ownerTeacher   Teacher @relation("GoogleClassroomCourseOwner", fields: [ownerTeacherId], references: [id], onDelete: Restrict)
+
+  state GoogleClassroomCourseState @default(ACTIVE)
+
+  lastSyncedAt    DateTime? @map("last_synced_at")
+  /// Помилка останньої синхронізації складу (null — успішно).
+  lastSyncError   String?   @map("last_sync_error") @db.VarChar(1000)
+  /// Скільки активних студентів пропущено через відсутність корпоративної пошти.
+  skippedStudents Int       @default(0) @map("skipped_students")
+
+  createdById String? @map("created_by_id")
+  createdBy   User?   @relation("GoogleClassroomCourseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([groupId, componentId, academicYear, subgroupNumber])
+  @@index([ownerTeacherId])
+  @@index([componentId])
+  @@index([academicYear, state])
+  @@map("google_classroom_courses")
 }

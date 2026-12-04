@@ -25,6 +25,7 @@ import { EdboModule } from './edbo/core/edbo.module'
 import { EntranceModule } from './edbo/entrance/entrance.module'
 import { EdboSyncModule } from './edbo/sync/edbo-sync.module'
 import { ElectivesModule } from './electives/electives.module'
+import { GoogleClassroomModule } from './google-classroom/google-classroom.module'
 import { GradesModule } from './grades/grades.module'
 import { GroupLeaderModule } from './group-leader/group-leader.module'
 import { GroupsModule } from './groups/groups.module'
@@ -96,6 +97,7 @@ import { UserModule } from './user/user.module'
 		CurriculumModule,
 		ElectivesModule,
 		GroupLeaderModule,
+		GoogleClassroomModule,
 		ScheduleFeatureModule,
 		SetupModule,
 		DiplomaModule,

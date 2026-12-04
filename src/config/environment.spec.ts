@@ -24,6 +24,11 @@ describe('політика тіра', () => {
 	it('поточний тір не має права писати в ЄДЕБО', () => {
 		expect(APP_POLICY.allowEdboWrites).toBe(false)
 	})
+
+	it('поточний тір не має права змінювати Google Classroom', () => {
+		// Workspace один на всі тіри: курс із тесту — справжній курс зі студентами.
+		expect(APP_POLICY.allowGoogleClassroomWrites).toBe(false)
+	})
 })
 
 // ─── Класифікатор write-операцій ──────────────────────────────────────────────
