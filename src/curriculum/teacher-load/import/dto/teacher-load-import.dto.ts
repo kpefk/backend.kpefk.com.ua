@@ -90,6 +90,17 @@ export class TeacherLoadImportSplitDto {
 	@IsUUID('4')
 	streamTeacherId?: string
 
+	@ApiProperty({
+		required: false,
+		description:
+			'Потік за групами: викладачі частин потоку в порядку підгруп (див. TariffSplitPlan.streamByGroup)'
+	})
+	@IsOptional()
+	@IsArray()
+	@ArrayMaxSize(4)
+	@IsUUID('4', { each: true })
+	streamByGroupTeacherIds?: string[]
+
 	@IsArray()
 	@ArrayMinSize(1)
 	@ArrayMaxSize(100)

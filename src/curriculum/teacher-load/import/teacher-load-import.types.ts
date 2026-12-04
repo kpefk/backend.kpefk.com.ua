@@ -220,6 +220,12 @@ export interface TariffSplitPlan {
 	isApplied: boolean
 	/** Викладач решти занять потоку (лекції, СПРС) у режимі «по групах». */
 	streamTeacher: TariffSplitTeacher | null
+	/**
+	 * Потік без практичних, де кожну групу веде свій викладач (Основи
+	 * правознавства: 274 — Ковальчук, 275 — Кривош): потік ділиться на частини за
+	 * групами, i-ту частину (підгрупу) веде i-й викладач — кожен з повними годинами.
+	 */
+	streamByGroup: TariffSplitTeacher[] | null
 	groups: TariffSplitGroup[]
 }
 

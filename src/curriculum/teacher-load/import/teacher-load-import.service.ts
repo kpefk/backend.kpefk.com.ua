@@ -662,11 +662,15 @@ export class TeacherLoadImportService {
 		const teachersByGroup = new Map(
 			split.groups.map(g => [g.groupId, g.teacherIds])
 		)
-		const streamTeacherIds = split.practicePerGroup
-			? split.streamTeacherId
-				? [split.streamTeacherId]
-				: []
-			: (split.groups[0]?.teacherIds ?? [])
+		const streamTeacherIds =
+			split.streamByGroupTeacherIds !== undefined &&
+			split.streamByGroupTeacherIds.length > 0
+				? split.streamByGroupTeacherIds
+				: split.practicePerGroup
+					? split.streamTeacherId
+						? [split.streamTeacherId]
+						: []
+					: (split.groups[0]?.teacherIds ?? [])
 
 		for (const a of assignments) {
 			const teacherIds =
@@ -1599,10 +1603,28 @@ export class TeacherLoadImportService {
 			const differentGroups =
 				new Set(claimers.map(groupSignature)).size > 1
 			const hasPracticeOrLab = mode.practicalHours + mode.labHours > 0
-			if (differentGroups && !hasPracticeOrLab) continue
+
+			// Без практичних «по групах» не розкласти — ділимо сам потік за групами,
+			// якщо кожну групу плану веде рівно один викладач.
+			let streamByGroup: TariffSplitTeacher[] | null = null
+			if (differentGroups && !hasPracticeOrLab) {
+				if (perGroupMax !== 1 || groups.length !== wcGroups.size)
+					continue
+				const ordered: TariffSplitTeacher[] = []
+				for (const g of groups)
+					for (const t of g.teachers)
+						if (!ordered.some(o => o.teacherId === t.teacherId))
+							ordered.push(t)
+				if (ordered.length < 2 || ordered.length > MAX_SUBGROUPS)
+					continue
+				streamByGroup = ordered
+			}
 			const practicePerGroup = groups.length > 1 && hasPracticeOrLab
 
-			const subgroupCount = Math.max(perGroupMax, mode.subgroupCount)
+			const subgroupCount = Math.max(
+				streamByGroup?.length ?? perGroupMax,
+				mode.subgroupCount
+			)
 			const switchesMode =
 				practicePerGroup &&
 				((mode.practicalHours > 0 &&
@@ -1631,6 +1653,7 @@ export class TeacherLoadImportService {
 				changesWorkingCurriculum,
 				isApplied: false,
 				streamTeacher,
+				streamByGroup,
 				groups
 			}
 			plan.isApplied =
@@ -1657,11 +1680,13 @@ function isSplitApplied(
 	const teachersByGroup = new Map(
 		plan.groups.map(g => [g.groupId, g.teachers.map(t => t.teacherId)])
 	)
-	const streamTeacherIds = plan.practicePerGroup
-		? plan.streamTeacher
-			? [plan.streamTeacher.teacherId]
-			: []
-		: (plan.groups[0]?.teachers.map(t => t.teacherId) ?? [])
+	const streamTeacherIds = plan.streamByGroup
+		? plan.streamByGroup.map(t => t.teacherId)
+		: plan.practicePerGroup
+			? plan.streamTeacher
+				? [plan.streamTeacher.teacherId]
+				: []
+			: (plan.groups[0]?.teachers.map(t => t.teacherId) ?? [])
 
 	return termAssignments.every(a => {
 		const expected =
@@ -1683,6 +1708,18 @@ function isSplitApplied(
 /** Пояснення для рядка: яку частину розкладки веде викладач. */
 function describeSplit(plan: TariffSplitPlan, teacherId: string): string {
 	const title = `${plan.componentName}, ${plan.semesterNumber} сем.`
+	if (plan.streamByGroup) {
+		const parts = plan.groups
+			.map(g => `${g.groupName} — ${g.teachers[0]?.teacherName ?? '—'}`)
+			.join('; ')
+		const own = plan.groups
+			.filter(g => g.teachers.some(t => t.teacherId === teacherId))
+			.map(g => g.groupName)
+		const rnp = plan.changesWorkingCurriculum
+			? ` У РНП потік буде поділено на ${plan.subgroupCount} частини за групами (навантаження РНП перегенерується, призначення збережуться).`
+			: ''
+		return `${title}: веде ${own.join(', ') || '—'}. Кожну групу веде свій викладач — ${parts}.${rnp}`
+	}
 	const parts = plan.groups.map(g => {
 		const who = g.teachers
 			.map((t, i) =>

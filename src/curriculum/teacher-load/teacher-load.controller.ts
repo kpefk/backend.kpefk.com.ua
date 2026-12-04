@@ -254,7 +254,7 @@ export class TeacherLoadController {
 			'Переводить усі DRAFT записи у CONFIRMED, записує номер і дату наказу. ' +
 			'Доступно лише ролям DIRECTOR та ADMINISTRATOR. ' +
 			'[HARD BLOCK] якщо хтось з викладачів перевищує 720 × rate год/рік. ' +
-			'[SOFT WARN] дата наказу після 01.09, підтвердження ADMINISTRATOR, відсутність погодження профспілки. ' +
+			'[SOFT WARN] дата наказу після 01.09. ' +
 			'Повертає ConfirmSubjectAssignmentsResultDto з попередженнями.'
 	})
 	@ApiResponse({

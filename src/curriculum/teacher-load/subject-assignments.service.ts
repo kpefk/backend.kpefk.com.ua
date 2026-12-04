@@ -1010,10 +1010,8 @@ export class SubjectAssignmentsService {
 	/**
 	 * Підтверджує наказом усі DRAFT subject assignments для заданого WC.
 	 *
-	 * [HARD BLOCK] Перевищення 720 × rate год/рік для effectiveTeacher будь-якого lesson.
+	 * [SOFT WARN]  Перевищення 720 × rate год/рік для effectiveTeacher (ставки не завжди актуальні).
 	 * [SOFT WARN]  Дата наказу після 01.09 навчального року.
-	 * [SOFT WARN]  Підтвердження адміністратором (не директором).
-	 * [SOFT WARN]  Відсутнє погодження профспілки.
 	 */
 	public async confirm(
 		dto: ConfirmSubjectAssignmentsDto,
@@ -1023,7 +1021,7 @@ export class SubjectAssignmentsService {
 
 		const wc = await this.prisma.workingCurriculum.findUnique({
 			where: { id: workingCurriculumId },
-			select: { id: true, academicYear: true, tradeUnionApprovedAt: true }
+			select: { id: true, academicYear: true }
 		})
 		if (!wc)
 			throw new NotFoundException('Робочий навчальний план не знайдено.')
@@ -1041,18 +1039,6 @@ export class SubjectAssignmentsService {
 
 		const warnings: string[] = []
 
-		// C6 [SOFT WARN]: підтвердження адміністратором (не залежить від знімка БД)
-		const confirmingUser = await this.prisma.user.findUnique({
-			where: { id: userId },
-			select: { role: true }
-		})
-		if (confirmingUser?.role === 'ADMINISTRATOR') {
-			warnings.push(
-				'Наказ підтверджено адміністратором системи. ' +
-					'Юридично наказ підписує директор (Ст. 60 Закону №2745-VIII).'
-			)
-		}
-
 		// R1 [SOFT WARN]: дата наказу після 01.09
 		const [yearStart] = wc.academicYear.split('-')
 		if (yearStart !== undefined) {
@@ -1064,14 +1050,6 @@ export class SubjectAssignmentsService {
 						`Рекомендовано затверджувати навантаження до початку навчального року.`
 				)
 			}
-		}
-
-		// J1 [SOFT WARN]: погодження профспілки
-		if (wc.tradeUnionApprovedAt === null) {
-			warnings.push(
-				'Не зафіксовано погодження профспілкового комітету. ' +
-					'Наказ може бути оскаржений (Ст. 60 п.5 Закону №2745-VIII).'
-			)
 		}
 
 		// N1/N2 [SOFT WARN]: нормативні зауваження до розподілу годин робочого плану.
