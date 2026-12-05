@@ -210,6 +210,7 @@ Redis зберігає лише сесії (префікс `SESSION_FOLDER`); в
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | так | OAuth client (redirect URI: `https://backend.kpefk.com.ua/auth/oauth/callback/google`) | secret — **так** |
 | `GOOGLE_DRIVE_CLIENT_EMAIL` / `GOOGLE_DRIVE_PRIVATE_KEY` / `GOOGLE_DRIVE_FOLDER_ID` | так | service account; ключ з `\n` | ключ — **так** |
 | `GOOGLE_WORKSPACE_ADMIN` | так | супер-адмін домену для Admin SDK | ні |
+| `GOOGLE_CLASSROOM_OWNER` | так | користувач Workspace — власник курсів Google Classroom, створених MyKPEFK | ні |
 | `EDEBO_CODE` | так | `563` | ні |
 | `EDBO_BASE_URL` | так | `http://edbo-proxy:8080/data/EDEBOWebApi` | ні |
 | `EDBO_APP_KEY` / `EDBO_USER_LOGIN` / `EDBO_USER_PASSWORD` | так | облікові дані ЄДЕБО | **так** |

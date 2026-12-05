@@ -86,6 +86,7 @@ services:
             GOOGLE_CLIENT_ID: placeholder
             GOOGLE_CLIENT_SECRET: placeholder
             GOOGLE_WORKSPACE_ADMIN: admin@example.com
+            GOOGLE_CLASSROOM_OWNER: classroom@example.com
             GOOGLE_DRIVE_CLIENT_EMAIL: drive@example.com
             GOOGLE_DRIVE_PRIVATE_KEY: placeholder
             GOOGLE_DRIVE_FOLDER_ID: placeholder
