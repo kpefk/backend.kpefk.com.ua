@@ -117,13 +117,55 @@ export function mapEducationDocument(
 	}
 }
 
+type DiplomaLevel = 'MASTER' | 'BACHELOR'
+
+/**
+ * Рівень диплома за назвою типу документа ЄДЕБО. Магістр і спеціаліст — один
+ * рівень (спеціаліст — колишній другий рівень вищої освіти). «Молодший
+ * бакалавр/спеціаліст», «фаховий молодший бакалавр» і нижче в профіль не йдуть.
+ */
+export function diplomaLevel(typeName: string): DiplomaLevel | null {
+	const name = typeName.toLowerCase()
+	if (name.includes('молодш')) return null
+	if (/магістр|спеціаліст/.test(name)) return 'MASTER'
+	if (name.includes('бакалавр')) return 'BACHELOR'
+	return null
+}
+
+interface ProfileDocumentShape {
+	documentTypeName: string
+	scienceDegree: string | null
+	academicTitle: string | null
+}
+
+/**
+ * Що показує профіль (рішення користувача): дипломи магістра/спеціаліста
+ * (можна два), а бакалавра — лише якщо їх немає; плюс документи про науковий
+ * ступінь / вчене звання. Порядок вхідного масиву зберігається.
+ */
+export function pickProfileDocuments<T extends ProfileDocumentShape>(
+	docs: readonly T[]
+): T[] {
+	const isScience = (d: T) => !!d.scienceDegree || !!d.academicTitle
+	const masters = docs.filter(
+		d => !isScience(d) && diplomaLevel(d.documentTypeName) === 'MASTER'
+	)
+	const bachelors = docs.filter(
+		d => !isScience(d) && diplomaLevel(d.documentTypeName) === 'BACHELOR'
+	)
+	const diplomas = new Set(masters.length > 0 ? masters : bachelors)
+	return docs.filter(d => isScience(d) || diplomas.has(d))
+}
+
 export function selectEducationDocuments(
 	docs: readonly EdboPhysPersonDocument[]
 ): EducationDocumentData[] {
-	return docs.flatMap(doc => {
-		const id = documentId(doc)
-		return id !== null && isProfileEducationDocument(doc)
-			? [mapEducationDocument(doc, id)]
-			: []
-	})
+	return pickProfileDocuments(
+		docs.flatMap(doc => {
+			const id = documentId(doc)
+			return id !== null && isProfileEducationDocument(doc)
+				? [mapEducationDocument(doc, id)]
+				: []
+		})
+	)
 }

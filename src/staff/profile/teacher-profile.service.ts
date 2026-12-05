@@ -27,6 +27,7 @@ import type {
 	ReplaceTeacherProfileEntriesDto,
 	UpdateTeacherContactsDto
 } from './dto/teacher-profile.dto'
+import { pickProfileDocuments } from './education-documents'
 
 export interface CurrentUser {
 	id: string
@@ -191,7 +192,10 @@ export class TeacherProfileService {
 			publicEmail: profile?.publicEmail ?? null,
 			socialLinks: profile?.socialLinks ?? [],
 			educationSyncedAt: profile?.educationSyncedAt ?? null,
-			educationDocuments: teacher.educationDocuments,
+			// Фільтр і на читанні: записи, синхронізовані до зміни правил відбору.
+			educationDocuments: pickProfileDocuments(
+				teacher.educationDocuments
+			),
 			entries,
 			components: {
 				academicYear,
