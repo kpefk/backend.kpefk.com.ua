@@ -10,9 +10,11 @@ import {
 	Param,
 	ParseEnumPipe,
 	ParseFilePipe,
+	ParseUUIDPipe,
 	Patch,
 	Post,
 	Put,
+	Req,
 	Res,
 	UploadedFile,
 	UseInterceptors
@@ -21,7 +23,7 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { TeacherProfileSection } from '@prisma/client'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
@@ -40,9 +42,10 @@ import {
 } from './teacher-profile.service'
 
 /**
- * Профіль викладача. Читати може будь-хто з авторизованих; змінювати — сам
- * викладач (Teacher.userId) або керівництво: перевірка в сервісі (assertCanEdit),
- * бо роль TEACHER сама по собі не дає права на чужий профіль.
+ * Профіль викладача. Читати може будь-хто, зокрема без входу (публічна сторінка
+ * замість kpefk.com.ua/pro-nas/vikladachi); змінювати — сам викладач
+ * (Teacher.userId) або керівництво: перевірка в сервісі (assertCanEdit), бо роль
+ * TEACHER сама по собі не дає права на чужий профіль.
  */
 @ApiTags('Профіль викладача')
 @ApiBearerAuth('access-token')
@@ -70,15 +73,23 @@ export class TeacherProfileController {
 		stream.pipe(res)
 	}
 
-	@ApiOperation({ summary: 'Профіль викладача' })
+	/**
+	 * Публічний: гість отримує профіль без права редагування. Якщо є сесія —
+	 * за нею визначаємо canEdit (глобальний AuthGuard на @Public користувача
+	 * не підвантажує, тому читаємо сесію тут і не кидаємо 401).
+	 */
+	@ApiOperation({ summary: 'Профіль викладача (публічний)' })
 	@ApiParam({ name: 'teacherId', description: 'UUID викладача' })
+	@Public()
+	@Throttle({ default: { ttl: 60_000, limit: 60 } })
 	@Get(':teacherId/profile')
 	@HttpCode(HttpStatus.OK)
-	public getProfile(
-		@Param('teacherId') teacherId: string,
-		@Authorized() user: CurrentUser
+	public async getProfile(
+		@Param('teacherId', ParseUUIDPipe) teacherId: string,
+		@Req() req: Request
 	): Promise<TeacherProfileView> {
-		return this.service.getProfile(teacherId, user)
+		const viewer = await this.service.resolveViewer(req.session.userId)
+		return this.service.getProfile(teacherId, viewer)
 	}
 
 	@ApiOperation({ summary: 'Оновити контакти викладача' })

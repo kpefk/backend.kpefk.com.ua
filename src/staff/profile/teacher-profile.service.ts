@@ -41,7 +41,6 @@ export interface TeacherComponentView {
 export interface TeacherProfileView {
 	teacher: {
 		id: string
-		userId: string | null
 		lastName: string
 		firstName: string
 		middleName: string | null
@@ -116,9 +115,20 @@ export class TeacherProfileService {
 			.replace(/\/+$/, '')
 	}
 
+	/** Користувач поточної сесії або null для гостя / неіснуючого користувача. */
+	public async resolveViewer(
+		userId: string | undefined
+	): Promise<CurrentUser | null> {
+		if (!userId) return null
+		return this.prisma.user.findUnique({
+			where: { id: userId },
+			select: { id: true, role: true }
+		})
+	}
+
 	public async getProfile(
 		teacherId: string,
-		user: CurrentUser
+		viewer: CurrentUser | null
 	): Promise<TeacherProfileView> {
 		const teacher = await this.prisma.teacher.findUnique({
 			where: { id: teacherId },
@@ -136,7 +146,10 @@ export class TeacherProfileService {
 				}
 			}
 		})
-		if (!teacher) throw new NotFoundException('Викладача не знайдено.')
+		// Звільнених викладачів публічно не показуємо; керівництву й колегам — так.
+		if (!teacher || (!viewer && !teacher.isActive)) {
+			throw new NotFoundException('Викладача не знайдено.')
+		}
 
 		const entries = Object.fromEntries(
 			Object.values(TeacherProfileSection).map(section => [section, []])
@@ -155,7 +168,6 @@ export class TeacherProfileService {
 		return {
 			teacher: {
 				id: teacher.id,
-				userId: teacher.userId,
 				lastName: teacher.lastName,
 				firstName: teacher.firstName,
 				middleName: teacher.middleName,
@@ -186,7 +198,10 @@ export class TeacherProfileService {
 				items: await this.findComponents(teacherId, academicYear)
 			},
 			qualificationUpgrades: teacher.qualificationUpgrades,
-			canEdit: teacher.userId === user.id || isStaffManagerRole(user.role)
+			canEdit:
+				viewer !== null &&
+				(teacher.userId === viewer.id ||
+					isStaffManagerRole(viewer.role))
 		}
 	}
 
