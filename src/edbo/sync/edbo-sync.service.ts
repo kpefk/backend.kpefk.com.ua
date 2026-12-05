@@ -14,6 +14,7 @@ import { parseCoursesInfo } from '@/staff/courses-info-parser'
 
 import { isSpecialtyCodeCompatible } from './specialty-code'
 import { SYNC_KEYS, SyncStateService } from './sync-state.service'
+import { TeacherSlugService } from './teacher-slug.service'
 
 // ── Типи відповіді ЄДЕБО API: освітні програми ───────────────────
 
@@ -201,7 +202,8 @@ export class EdboSyncService {
 		private readonly edboService: EdboService,
 		private readonly configService: ConfigService,
 		private readonly groupsService: GroupsService,
-		private readonly syncStateService: SyncStateService
+		private readonly syncStateService: SyncStateService,
+		private readonly teacherSlugService: TeacherSlugService
 	) {
 		this.universityId = Number(
 			this.configService.getOrThrow<string>('EDEBO_CODE')
@@ -531,6 +533,16 @@ export class EdboSyncService {
 		)
 
 		await this.syncStateService.setDate(SYNC_KEYS.STAFF, syncStartedAt)
+
+		// Нові викладачі й зміни ПІБ → адреси публічних профілів. Збій тут не
+		// має валити синк: дані вже збережено, slug доберуться наступного разу.
+		await this.teacherSlugService
+			.assignSlugs()
+			.catch((error: unknown) =>
+				this.logger.error(
+					`Slug викладачів не оновлено: ${String(error)}`
+				)
+			)
 
 		return result
 	}

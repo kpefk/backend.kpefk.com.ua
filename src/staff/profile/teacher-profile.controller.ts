@@ -10,7 +10,6 @@ import {
 	Param,
 	ParseEnumPipe,
 	ParseFilePipe,
-	ParseUUIDPipe,
 	Patch,
 	Post,
 	Put,
@@ -79,17 +78,20 @@ export class TeacherProfileController {
 	 * не підвантажує, тому читаємо сесію тут і не кидаємо 401).
 	 */
 	@ApiOperation({ summary: 'Профіль викладача (публічний)' })
-	@ApiParam({ name: 'teacherId', description: 'UUID викладача' })
+	@ApiParam({
+		name: 'idOrSlug',
+		description: 'UUID викладача або slug (поточний чи попередній)'
+	})
 	@Public()
 	@Throttle({ default: { ttl: 60_000, limit: 60 } })
-	@Get(':teacherId/profile')
+	@Get(':idOrSlug/profile')
 	@HttpCode(HttpStatus.OK)
 	public async getProfile(
-		@Param('teacherId', ParseUUIDPipe) teacherId: string,
+		@Param('idOrSlug') idOrSlug: string,
 		@Req() req: Request
 	): Promise<TeacherProfileView> {
 		const viewer = await this.service.resolveViewer(req.session.userId)
-		return this.service.getProfile(teacherId, viewer)
+		return this.service.getProfileByIdOrSlug(idOrSlug, viewer)
 	}
 
 	@ApiOperation({ summary: 'Оновити контакти викладача' })

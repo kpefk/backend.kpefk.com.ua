@@ -18,6 +18,10 @@ import {
 	type TeacherEducationSyncResult,
 	TeacherEducationSyncService
 } from '@/edbo/sync/teacher-education-sync.service'
+import {
+	isTeacherPosition,
+	TeacherSlugService
+} from '@/edbo/sync/teacher-slug.service'
 import { GoogleDriveService } from '@/libs/google-drive/google-drive.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -42,6 +46,8 @@ export interface TeacherComponentView {
 export interface TeacherProfileView {
 	teacher: {
 		id: string
+		/** Адреса /teachers/<slug>; null — ще не призначено (до першого синку). */
+		slug: string | null
 		lastName: string
 		firstName: string
 		middleName: string | null
@@ -109,6 +115,7 @@ export class TeacherProfileService {
 		private readonly prisma: PrismaService,
 		private readonly drive: GoogleDriveService,
 		private readonly educationSync: TeacherEducationSyncService,
+		private readonly slugs: TeacherSlugService,
 		configService: ConfigService
 	) {
 		this.publicBaseUrl = configService
@@ -125,6 +132,16 @@ export class TeacherProfileService {
 			where: { id: userId },
 			select: { id: true, role: true }
 		})
+	}
+
+	/** Профіль за UUID, поточним або попереднім slug (старі посилання). */
+	public async getProfileByIdOrSlug(
+		idOrSlug: string,
+		viewer: CurrentUser | null
+	): Promise<TeacherProfileView> {
+		const teacherId = await this.slugs.resolveTeacherId(idOrSlug)
+		if (!teacherId) throw new NotFoundException('Викладача не знайдено.')
+		return this.getProfile(teacherId, viewer)
 	}
 
 	public async getProfile(
@@ -147,8 +164,13 @@ export class TeacherProfileService {
 				}
 			}
 		})
-		// Звільнених викладачів публічно не показуємо; керівництву й колегам — так.
-		if (!teacher || (!viewer && !teacher.isActive)) {
+		// Профіль — лише для викладацької посади (адміністративна картка тієї ж
+		// людини профілю не має). Звільнених публічно не показуємо.
+		if (
+			!teacher ||
+			!isTeacherPosition(teacher.positionName) ||
+			(!viewer && !teacher.isActive)
+		) {
 			throw new NotFoundException('Викладача не знайдено.')
 		}
 
@@ -169,6 +191,7 @@ export class TeacherProfileService {
 		return {
 			teacher: {
 				id: teacher.id,
+				slug: teacher.slug,
 				lastName: teacher.lastName,
 				firstName: teacher.firstName,
 				middleName: teacher.middleName,
@@ -204,8 +227,8 @@ export class TeacherProfileService {
 			qualificationUpgrades: teacher.qualificationUpgrades,
 			canEdit:
 				viewer !== null &&
-				(teacher.userId === viewer.id ||
-					isStaffManagerRole(viewer.role))
+				(isStaffManagerRole(viewer.role) ||
+					(await this.isOwner(teacher, viewer.id)))
 		}
 	}
 
@@ -328,15 +351,35 @@ export class TeacherProfileService {
 	): Promise<{ staffId: number }> {
 		const teacher = await this.prisma.teacher.findUnique({
 			where: { id: teacherId },
-			select: { userId: true, staffId: true }
+			select: { userId: true, staffId: true, personId: true }
 		})
 		if (!teacher) throw new NotFoundException('Викладача не знайдено.')
-		if (teacher.userId !== user.id && !isStaffManagerRole(user.role)) {
+		if (
+			!isStaffManagerRole(user.role) &&
+			!(await this.isOwner(teacher, user.id))
+		) {
 			throw new ForbiddenException(
 				'Редагувати профіль може лише сам викладач або керівництво.'
 			)
 		}
 		return { staffId: teacher.staffId }
+	}
+
+	/**
+	 * Власник профілю — та сама фізособа: користувач може бути прив'язаний до
+	 * іншої своєї картки ЄДЕБО (напр. адміністративної), а профіль — на
+	 * викладацькій картці за суміщенням.
+	 */
+	private async isOwner(
+		teacher: { userId: string | null; personId: number },
+		userId: string
+	): Promise<boolean> {
+		if (teacher.userId === userId) return true
+		const own = await this.prisma.teacher.findUnique({
+			where: { userId },
+			select: { personId: true }
+		})
+		return own !== null && own.personId === teacher.personId
 	}
 
 	/**

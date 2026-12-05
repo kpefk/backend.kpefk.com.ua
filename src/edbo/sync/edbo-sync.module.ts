@@ -9,12 +9,18 @@ import { EdboSyncController } from './edbo-sync.controller'
 import { EdboSyncService } from './edbo-sync.service'
 import { SyncStateService } from './sync-state.service'
 import { TeacherEducationSyncService } from './teacher-education-sync.service'
+import { TeacherSlugService } from './teacher-slug.service'
 import { UniversityController } from './university.controller'
 
 @Module({
 	imports: [PrismaModule, EdboModule, UserModule, GroupsModule],
 	controllers: [EdboSyncController, UniversityController],
-	providers: [EdboSyncService, SyncStateService, TeacherEducationSyncService],
-	exports: [EdboSyncService, TeacherEducationSyncService]
+	providers: [
+		EdboSyncService,
+		SyncStateService,
+		TeacherEducationSyncService,
+		TeacherSlugService
+	],
+	exports: [EdboSyncService, TeacherEducationSyncService, TeacherSlugService]
 })
 export class EdboSyncModule {}

@@ -48,6 +48,7 @@ export class UserService {
 				teacher: {
 					select: {
 						id: true,
+						slug: true,
 						lastName: true,
 						firstName: true,
 						middleName: true,
@@ -84,6 +85,7 @@ export class UserService {
 				teacher: {
 					select: {
 						id: true,
+						slug: true,
 						lastName: true,
 						firstName: true,
 						middleName: true,
@@ -345,6 +347,7 @@ export class UserService {
 				teacher: {
 					select: {
 						id: true,
+						slug: true,
 						lastName: true,
 						firstName: true,
 						middleName: true,

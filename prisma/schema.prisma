@@ -314,6 +314,12 @@ model Teacher {
   staffId  Int @unique @map("staff_id") // Код картки працівника в ЄДЕБО
   /// GUID фізособи в ЄДЕБО — ключ для POST api/physPersons/documents (дипломи викладача).
   personCode String? @map("person_code")
+  /// Адреса публічного профілю /teachers/<slug>: транслітерація ПІБ (КМУ № 55),
+  /// при збігу — суфікс -2, -3… Призначає TeacherSlugService; після призначення
+  /// не перераховується, доки не зміниться ПІБ.
+  slug          String?  @unique
+  /// Попередні slug після зміни ПІБ — старі посилання ведуть на профіль.
+  previousSlugs String[] @default([]) @map("previous_slugs")
 
   // Персональні дані
   lastName      String    @map("last_name") // Прізвище
