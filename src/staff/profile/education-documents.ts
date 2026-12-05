@@ -8,7 +8,12 @@
 
 /** Поля документа ЄДЕБО, потрібні профілю (решту відповіді ігноруємо). */
 export interface EdboPhysPersonDocument {
-	id_PersonDocument: number
+	/**
+	 * Живий API віддає `idPersonDocument` (як у таблиці полів документації і в
+	 * EdboPersonDocument); приклад у документації — `id_PersonDocument`.
+	 */
+	idPersonDocument?: number | null
+	id_PersonDocument?: number | null
 	personDocumentTypeName: string | null
 	documentDateGet: string | null
 	documentIssued: string | null
@@ -59,9 +64,15 @@ function isTruthyFlag(value: number | boolean | null | undefined): boolean {
 	return value === true || value === 1
 }
 
+function documentId(doc: EdboPhysPersonDocument): number | null {
+	return doc.idPersonDocument ?? doc.id_PersonDocument ?? null
+}
+
 export function isProfileEducationDocument(
 	doc: EdboPhysPersonDocument
 ): boolean {
+	// Без id документ не прив'язати до запису (unique teacherId+edboDocumentId).
+	if (documentId(doc) === null) return false
 	if (doc.isDeleted === true || doc.isCancelled === true) return false
 	const typeName = clean(doc.personDocumentTypeName)
 	if (!typeName) return false
@@ -82,11 +93,12 @@ function parseDate(value: string | null): Date | null {
 }
 
 export function mapEducationDocument(
-	doc: EdboPhysPersonDocument
+	doc: EdboPhysPersonDocument,
+	edboDocumentId: number
 ): EducationDocumentData {
 	const dateGet = parseDate(doc.documentDateGet)
 	return {
-		edboDocumentId: doc.id_PersonDocument,
+		edboDocumentId,
 		documentTypeName: clean(doc.personDocumentTypeName) ?? 'Документ',
 		documentDateGet: dateGet,
 		// Історична назва закладу з ЄДЕБО точніша за вільний текст «Ким видано».
@@ -108,5 +120,10 @@ export function mapEducationDocument(
 export function selectEducationDocuments(
 	docs: readonly EdboPhysPersonDocument[]
 ): EducationDocumentData[] {
-	return docs.filter(isProfileEducationDocument).map(mapEducationDocument)
+	return docs.flatMap(doc => {
+		const id = documentId(doc)
+		return id !== null && isProfileEducationDocument(doc)
+			? [mapEducationDocument(doc, id)]
+			: []
+	})
 }
