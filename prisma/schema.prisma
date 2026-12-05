@@ -312,6 +312,8 @@ model Teacher {
 
   personId Int @map("person_id") // Код картки фіз. особи в ЄДЕБО
   staffId  Int @unique @map("staff_id") // Код картки працівника в ЄДЕБО
+  /// GUID фізособи в ЄДЕБО — ключ для POST api/physPersons/documents (дипломи викладача).
+  personCode String? @map("person_code")
 
   // Персональні дані
   lastName      String    @map("last_name") // Прізвище
@@ -381,8 +383,94 @@ model Teacher {
   substitutionReplacements      ScheduleSubstitution[]           @relation("SubstitutionTeacher")
   lessonSessions                LessonSession[]
   ownedGoogleClassroomCourses   GoogleClassroomCourse[]          @relation("GoogleClassroomCourseOwner")
+  profile                       TeacherProfile?
+  profileEntries                TeacherProfileEntry[]
+  educationDocuments            TeacherEducationDocument[]
 
   @@map("teachers")
+}
+
+/// Публічний профіль викладача (перенесено з kpefk.com.ua/pro-nas/vikladachi).
+/// Редагують сам викладач (Teacher.userId) і керівництво (STAFF_MANAGE_ROLES).
+/// Посада, підрозділ, категорія, звання — з ЄДЕБО (Teacher); тут лише те, чого в ЄДЕБО немає.
+model TeacherProfile {
+  teacherId String  @id @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  /// Фото на Google Drive (віддається через проксі GET /staff/photos/:googleFileId)
+  photoGoogleFileId String? @map("photo_google_file_id")
+
+  phone       String?
+  publicEmail String?  @map("public_email")
+  /// Посилання на соцмережі (https-URL); іконку фронтенд визначає за доменом
+  socialLinks String[] @default([]) @map("social_links")
+
+  /// Коли востаннє успішно отримано документи про освіту з ЄДЕБО
+  educationSyncedAt DateTime? @map("education_synced_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("teacher_profiles")
+}
+
+/// Розділи профілю викладача, що є списками «рік + текст».
+enum TeacherProfileSection {
+  PEDAGOGICAL_ACTIVITY /// Педагогічна діяльність (кар'єрні віхи)
+  PUBLICATION /// Публікації
+  ACHIEVEMENT /// Досягнення викладача (грамоти, подяки)
+  STUDENT_ACHIEVEMENT /// Досягнення здобувачів освіти
+  EDUCATIONAL_WORK /// Виховна робота
+  ADDITIONAL_INFO /// Додаткова інформація (членство, керівництво, посади)
+}
+
+model TeacherProfileEntry {
+  id String @id @default(uuid())
+
+  teacherId String  @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  section    TeacherProfileSection
+  /// Рік події; null — для записів без дати (додаткова інформація)
+  year       Int?
+  text       String
+  orderIndex Int     @map("order_index")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([teacherId, section])
+  @@map("teacher_profile_entries")
+}
+
+/// Документ про освіту / науковий ступінь / вчене звання викладача — знімок з ЄДЕБО
+/// (POST api/physPersons/documents). Лише документи про освіту: паспорти, РНОКПП тощо
+/// відкидаються ще до запису; серія та номер не зберігаються (мінімізація ПДн).
+/// Повністю перезаписується при кожному оновленні з ЄДЕБО.
+model TeacherEducationDocument {
+  id String @id @default(uuid())
+
+  teacherId String  @map("teacher_id")
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  edboDocumentId    Int       @map("edbo_document_id")
+  documentTypeName  String    @map("document_type_name")
+  documentDateGet   DateTime? @map("document_date_get")
+  issuedBy          String?   @map("issued_by")
+  yearEnd           Int?      @map("year_end")
+  specialtyCode     String?   @map("specialty_code")
+  specialtyName     String?   @map("specialty_name")
+  qualificationName String?   @map("qualification_name")
+  awardTypeName     String?   @map("award_type_name")
+  scienceDegree     String?   @map("science_degree")
+  scienceSpeciality String?   @map("science_speciality")
+  dissertationTopic String?   @map("dissertation_topic")
+  academicTitle     String?   @map("academic_title")
+
+  syncedAt DateTime @default(now()) @map("synced_at")
+
+  @@unique([teacherId, edboDocumentId])
+  @@map("teacher_education_documents")
 }
 
 enum QualificationUpgradeSource {

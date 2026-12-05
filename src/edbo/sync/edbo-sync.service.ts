@@ -978,6 +978,7 @@ export class EdboSyncService {
 		return {
 			staffId: r.staffId,
 			personId: r.personId,
+			personCode: r.personCode ?? null,
 			lastName: r.personLastName,
 			firstName: r.personFirstName,
 			middleName: r.personMiddleName,

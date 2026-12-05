@@ -131,6 +131,45 @@ export class GoogleDriveService {
 	}
 
 	/**
+	 * Завантажує фото викладача в підтеку «Викладачі».
+	 * Публічного доступу на Drive не відкриваємо: фото віддає лише проксі
+	 * бекенду (GET /staff/photos/:googleFileId), що перевіряє належність файлу.
+	 */
+	public async uploadTeacherPhoto(
+		file: Express.Multer.File,
+		staffId: number
+	): Promise<{ googleFileId: string }> {
+		try {
+			const folderId = await this.getOrCreateFolder(
+				'Викладачі',
+				this.rootFolderId
+			)
+			const extension = file.mimetype.split('/')[1] ?? 'jpg'
+			const response = await this.drive.files.create({
+				supportsAllDrives: true,
+				requestBody: {
+					name: `${staffId}-${Date.now()}.${extension}`,
+					parents: [folderId]
+				},
+				media: {
+					mimeType: file.mimetype,
+					body: Readable.from(file.buffer)
+				},
+				fields: 'id'
+			})
+
+			const googleFileId = response.data.id
+			if (!googleFileId) throw new Error('File ID not returned')
+			return { googleFileId }
+		} catch (error) {
+			this.logger.error('Teacher photo upload failed', error)
+			throw new InternalServerErrorException(
+				'Не вдалося завантажити фото на Google Drive.'
+			)
+		}
+	}
+
+	/**
 	 * Uploads a PDF passport to the classroom subfolder.
 	 * Returns a proxied URL through our backend.
 	 */

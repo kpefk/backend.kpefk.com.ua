@@ -18,6 +18,8 @@ const MB = 1024 * 1024
 export const UPLOAD_LIMITS = {
 	/** Фото кабінету (JPEG/PNG). */
 	classroomPhoto: 5 * MB,
+	/** Фото викладача в профілі (JPEG/PNG/WebP). */
+	teacherPhoto: 5 * MB,
 	/** Паспорт кабінету (PDF). */
 	classroomPassport: 20 * MB,
 	/** Навчальний план (.xls/.xlsx). */
