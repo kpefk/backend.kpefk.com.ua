@@ -68,6 +68,8 @@ export class UserEntity {
 		firstName: string | null
 		middleName: string | null
 		positionName: string | null
+		/** URL фото з профілю викладача (лише GET /users/profile) */
+		photoUrl?: string | null
 	} | null
 
 	@ApiProperty({

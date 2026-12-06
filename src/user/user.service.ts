@@ -5,6 +5,7 @@ import {
 	NotFoundException,
 	UnauthorizedException
 } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { TokenType, UserRole } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { randomBytes } from 'crypto'
@@ -26,8 +27,39 @@ export class UserService {
 	 */
 	public constructor(
 		private readonly prismaService: PrismaService,
-		private readonly mailService: MailService
+		private readonly mailService: MailService,
+		private readonly configService: ConfigService
 	) {}
+
+	/**
+	 * Профіль поточного користувача: як {@link findById}, плюс URL фото
+	 * прив'язаного викладача (для аватара в шапці; будь-яка роль).
+	 * URL — той самий публічний проксі, що й у TeacherProfileService.
+	 */
+	public async findProfile(id: string) {
+		const user = await this.findById(id)
+		if (!user.teacher) {
+			return user
+		}
+
+		const profile = await this.prismaService.teacherProfile.findUnique({
+			where: { teacherId: user.teacher.id },
+			select: { photoGoogleFileId: true }
+		})
+		const baseUrl = this.configService
+			.getOrThrow<string>('APPLICATION_URL')
+			.replace(/\/+$/, '')
+
+		return {
+			...user,
+			teacher: {
+				...user.teacher,
+				photoUrl: profile?.photoGoogleFileId
+					? `${baseUrl}/staff/photos/${profile.photoGoogleFileId}`
+					: null
+			}
+		}
+	}
 
 	/**
 	 * Знаходить користувача за ID.

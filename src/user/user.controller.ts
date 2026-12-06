@@ -67,7 +67,7 @@ export class UserController {
 	public async findProfile(
 		@Authorized('id') userId: string
 	): Promise<UserEntity> {
-		const user = await this.userService.findById(userId)
+		const user = await this.userService.findProfile(userId)
 		return new UserEntity(user)
 	}
 
