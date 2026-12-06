@@ -32,6 +32,7 @@ import { GoogleDriveService } from '@/libs/google-drive/google-drive.service'
 
 import {
 	ReplaceTeacherProfileEntriesDto,
+	UpdateQualificationLinksDto,
 	UpdateTeacherContactsDto
 } from './dto/teacher-profile.dto'
 import {
@@ -117,6 +118,17 @@ export class TeacherProfileController {
 		@Authorized() user: CurrentUser
 	): Promise<void> {
 		return this.service.replaceEntries(teacherId, section, dto, user)
+	}
+
+	@ApiOperation({ summary: 'Посилання до записів підвищення кваліфікації' })
+	@Put(':teacherId/profile/qualification-links')
+	@HttpCode(HttpStatus.NO_CONTENT)
+	public updateQualificationLinks(
+		@Param('teacherId') teacherId: string,
+		@Body() dto: UpdateQualificationLinksDto,
+		@Authorized() user: CurrentUser
+	): Promise<void> {
+		return this.service.updateQualificationLinks(teacherId, dto, user)
 	}
 
 	@ApiOperation({ summary: 'Завантажити фото викладача' })

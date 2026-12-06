@@ -7,6 +7,7 @@ import {
 	IsOptional,
 	IsString,
 	IsUrl,
+	IsUUID,
 	Matches,
 	Max,
 	MaxLength,
@@ -52,9 +53,39 @@ export class TeacherProfileEntryInputDto {
 	@MinLength(1)
 	@MaxLength(2000)
 	text!: string
+
+	@IsOptional()
+	@IsUrl(
+		{ protocols: ['https'], require_protocol: true },
+		{ message: 'Посилання має починатися з https://' }
+	)
+	@MaxLength(1000)
+	url?: string | null
 }
 
 /** Повна заміна списку записів одного розділу (порядок = порядок масиву). */
+export class QualificationLinkInputDto {
+	@IsUUID()
+	id!: string
+
+	@IsOptional()
+	@IsUrl(
+		{ protocols: ['https'], require_protocol: true },
+		{ message: 'Посилання має починатися з https://' }
+	)
+	@MaxLength(1000)
+	url?: string | null
+}
+
+/** Посилання до записів ПК з ЄДЕБО; самі записи в профілі не редагуються. */
+export class UpdateQualificationLinksDto {
+	@IsArray()
+	@ArrayMaxSize(200)
+	@ValidateNested({ each: true })
+	@Type(() => QualificationLinkInputDto)
+	links!: QualificationLinkInputDto[]
+}
+
 export class ReplaceTeacherProfileEntriesDto {
 	@IsArray()
 	@ArrayMaxSize(200)

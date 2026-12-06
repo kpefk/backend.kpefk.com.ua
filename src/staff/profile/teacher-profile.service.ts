@@ -29,6 +29,7 @@ import { STAFF_MANAGE_ROLES } from '../attestations.constants'
 
 import type {
 	ReplaceTeacherProfileEntriesDto,
+	UpdateQualificationLinksDto,
 	UpdateTeacherContactsDto
 } from './dto/teacher-profile.dto'
 import { pickProfileDocuments } from './education-documents'
@@ -68,7 +69,7 @@ export interface TeacherProfileView {
 	educationDocuments: TeacherEducationDocument[]
 	entries: Record<
 		TeacherProfileSection,
-		Pick<TeacherProfileEntry, 'id' | 'year' | 'text'>[]
+		Pick<TeacherProfileEntry, 'id' | 'year' | 'text' | 'url'>[]
 	>
 	components: { academicYear: string; items: TeacherComponentView[] }
 	qualificationUpgrades: TeacherQualificationUpgrade[]
@@ -181,7 +182,8 @@ export class TeacherProfileService {
 			entries[entry.section].push({
 				id: entry.id,
 				year: entry.year,
-				text: entry.text
+				text: entry.text,
+				url: entry.url
 			})
 		}
 
@@ -273,6 +275,7 @@ export class TeacherProfileService {
 					section,
 					year: entry.year ?? null,
 					text: entry.text.trim(),
+					url: emptyToNull(entry.url) ?? null,
 					orderIndex: index
 				}))
 			})
@@ -363,6 +366,35 @@ export class TeacherProfileService {
 			)
 		}
 		return { staffId: teacher.staffId }
+	}
+
+	/**
+	 * Посилання до записів ПК з ЄДЕБО (лише EDEBO_PARSED цього викладача —
+	 * саме їх показує профіль). Дані ЄДЕБО не змінюються.
+	 */
+	public async updateQualificationLinks(
+		teacherId: string,
+		dto: UpdateQualificationLinksDto,
+		user: CurrentUser
+	): Promise<void> {
+		await this.assertCanEdit(teacherId, user)
+		const ids = dto.links.map(link => link.id)
+		const owned = await this.prisma.teacherQualificationUpgrade.count({
+			where: { id: { in: ids }, teacherId, source: 'EDEBO_PARSED' }
+		})
+		if (owned !== new Set(ids).size) {
+			throw new NotFoundException(
+				'Запис підвищення кваліфікації не знайдено в цьому профілі.'
+			)
+		}
+		await this.prisma.$transaction(
+			dto.links.map(link =>
+				this.prisma.teacherQualificationUpgrade.update({
+					where: { id: link.id },
+					data: { url: emptyToNull(link.url) ?? null }
+				})
+			)
+		)
 	}
 
 	/**

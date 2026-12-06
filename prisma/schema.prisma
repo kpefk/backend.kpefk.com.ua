@@ -440,6 +440,8 @@ model TeacherProfileEntry {
   /// Рік події; null — для записів без дати (додаткова інформація)
   year       Int?
   text       String
+  /// Необов'язкове посилання (публікація, сертифікат) — текст стає лінком, як на сайті.
+  url        String?
   orderIndex Int     @map("order_index")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -516,6 +518,10 @@ model TeacherQualificationUpgrade {
 
   /// Серія та номер свідоцтва / сертифіката
   certificateNumber String? @map("certificate_number")
+
+  /// Посилання на сертифікат/курс, додане в профілі викладача. Синк ЄДЕБО
+  /// переносить його на перестворений запис (див. edbo/sync/qualification-urls.ts).
+  url String?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

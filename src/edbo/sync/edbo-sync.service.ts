@@ -12,6 +12,7 @@ import { GroupsService } from '@/groups/groups.service'
 import { PrismaService } from '@/prisma/prisma.service'
 import { parseCoursesInfo } from '@/staff/courses-info-parser'
 
+import { buildUpgradeUrlLookup } from './qualification-urls'
 import { isSpecialtyCodeCompatible } from './specialty-code'
 import { SYNC_KEYS, SyncStateService } from './sync-state.service'
 import { TeacherSlugService } from './teacher-slug.service'
@@ -1097,6 +1098,23 @@ export class EdboSyncService {
 	): Promise<void> {
 		const parsed = parseCoursesInfo(coursesInfo)
 
+		// Посилання з профілю мають пережити перестворення записів.
+		const urlOf = buildUpgradeUrlLookup(
+			await this.prisma.teacherQualificationUpgrade.findMany({
+				where: {
+					teacherId,
+					source: 'EDEBO_PARSED',
+					url: { not: null }
+				},
+				select: {
+					rawText: true,
+					courseName: true,
+					endDate: true,
+					url: true
+				}
+			})
+		)
+
 		// Видаляємо старі авто-розпарсені записи
 		await this.prisma.teacherQualificationUpgrade.deleteMany({
 			where: { teacherId, source: 'EDEBO_PARSED' }
@@ -1114,7 +1132,8 @@ export class EdboSyncService {
 				startDate: p.startDate,
 				endDate: p.endDate,
 				hours: p.hours,
-				certificateNumber: p.certificateNumber
+				certificateNumber: p.certificateNumber,
+				url: urlOf(p)
 			}))
 		})
 	}
