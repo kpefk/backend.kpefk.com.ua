@@ -38,7 +38,8 @@ import {
 import {
 	type CurrentUser,
 	TeacherProfileService,
-	type TeacherProfileView
+	type TeacherProfileView,
+	type TeacherSitemapEntry
 } from './teacher-profile.service'
 
 /**
@@ -78,13 +79,28 @@ export class TeacherProfileController {
 	 * за нею визначаємо canEdit (глобальний AuthGuard на @Public користувача
 	 * не підвантажує, тому читаємо сесію тут і не кидаємо 401).
 	 */
+	/**
+	 * Адреси публічних профілів для sitemap.xml фронтенду (серверний запит,
+	 * кешується там на годину): активні викладачі з призначеним slug.
+	 */
+	@ApiOperation({ summary: 'Публічні профілі викладачів для sitemap' })
+	@Public()
+	@Throttle({ default: { ttl: 60_000, limit: 30 } })
+	@Get('profiles/sitemap')
+	@HttpCode(HttpStatus.OK)
+	public listSitemapProfiles(): Promise<TeacherSitemapEntry[]> {
+		return this.service.listSitemapProfiles()
+	}
+
 	@ApiOperation({ summary: 'Профіль викладача (публічний)' })
 	@ApiParam({
 		name: 'idOrSlug',
 		description: 'UUID викладача або slug (поточний чи попередній)'
 	})
 	@Public()
-	@Throttle({ default: { ttl: 60_000, limit: 60 } })
+	// Публічну сторінку рендерить сервер фронтенду (з кешем 5 хв) — усі гості
+	// й краулери приходять з однієї його IP, тож ліміт вищий, ніж для браузера.
+	@Throttle({ default: { ttl: 60_000, limit: 300 } })
 	@Get(':idOrSlug/profile')
 	@HttpCode(HttpStatus.OK)
 	public async getProfile(

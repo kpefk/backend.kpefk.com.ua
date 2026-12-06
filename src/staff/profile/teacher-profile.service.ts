@@ -44,6 +44,12 @@ export interface TeacherComponentView {
 	isMandatory: boolean
 }
 
+/** Рядок sitemap: адреса /teachers/<slug> і час останньої правки профілю. */
+export interface TeacherSitemapEntry {
+	slug: string
+	updatedAt: Date | null
+}
+
 export interface TeacherProfileView {
 	teacher: {
 		id: string
@@ -133,6 +139,20 @@ export class TeacherProfileService {
 			where: { id: userId },
 			select: { id: true, role: true }
 		})
+	}
+
+	/** Активні викладачі з slug — для sitemap.xml публічних профілів. */
+	public async listSitemapProfiles(): Promise<TeacherSitemapEntry[]> {
+		const teachers = await this.prisma.teacher.findMany({
+			where: { isActive: true, slug: { not: null } },
+			select: { slug: true, profile: { select: { updatedAt: true } } },
+			orderBy: { slug: 'asc' }
+		})
+		return teachers.flatMap(t =>
+			t.slug
+				? [{ slug: t.slug, updatedAt: t.profile?.updatedAt ?? null }]
+				: []
+		)
 	}
 
 	/** Профіль за UUID, поточним або попереднім slug (старі посилання). */
