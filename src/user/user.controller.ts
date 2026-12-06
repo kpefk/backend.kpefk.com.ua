@@ -90,7 +90,7 @@ export class UserController {
 	@HttpCode(HttpStatus.OK)
 	@Get('by-id/:id')
 	public async findById(@Param('id') id: string): Promise<UserEntity> {
-		const user = await this.userService.findById(id)
+		const user = await this.userService.findProfile(id)
 		return new UserEntity(user)
 	}
 

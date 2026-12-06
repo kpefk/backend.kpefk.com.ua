@@ -68,7 +68,7 @@ export class UserEntity {
 		firstName: string | null
 		middleName: string | null
 		positionName: string | null
-		/** URL фото з профілю викладача (лише GET /users/profile) */
+		/** URL фото з профілю викладача (GET /users/profile, /users/by-id/:id) */
 		photoUrl?: string | null
 	} | null
 
