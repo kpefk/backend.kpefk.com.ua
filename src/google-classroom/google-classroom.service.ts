@@ -15,6 +15,10 @@ import {
 } from '@prisma/client'
 
 import {
+	effectiveSubjectName,
+	WORKING_OVERRIDES_ARGS
+} from '@/curriculum/working-curricula/working-overrides'
+import {
 	GROUP_LEADER_FULL_ACCESS_ROLES,
 	GroupAccessService
 } from '@/group-leader/group-access.service'
@@ -646,7 +650,8 @@ export class GoogleClassroomService {
 						semesterNumber: true,
 						component: {
 							select: { id: true, code: true, name: true }
-						}
+						},
+						workingTerms: WORKING_OVERRIDES_ARGS
 					}
 				},
 				lessonAssignments: {
@@ -666,8 +671,10 @@ export class GoogleClassroomService {
 							componentId: r.curriculumComponentTerm.component.id,
 							componentCode:
 								r.curriculumComponentTerm.component.code,
-							componentName:
+							componentName: effectiveSubjectName(
 								r.curriculumComponentTerm.component.name,
+								r.curriculumComponentTerm.workingTerms
+							),
 							componentTermId: r.curriculumComponentTermId,
 							semesterNumber:
 								r.curriculumComponentTerm.semesterNumber,
