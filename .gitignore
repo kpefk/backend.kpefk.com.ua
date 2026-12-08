@@ -67,3 +67,7 @@ lerna-debug.log*
 /diag-*.js.map
 /scripts-diag-*.js
 /scripts-diag-*.js.map
+
+
+# AI Asistant
+.claude/worktrees/
