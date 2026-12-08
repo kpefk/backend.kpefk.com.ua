@@ -58,6 +58,9 @@ model User {
   /// визначають групи, доступні йому на сторінці «Моя група».
   supervisedSpecialties           DepartmentHeadSpecialty[]
   createdGoogleClassroomCourses   GoogleClassroomCourse[]        @relation("GoogleClassroomCourseCreatedBy")
+  notifications                   Notification[]
+  deviceTokens                    DeviceToken[]
+  notificationPreference          NotificationPreference?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -3397,4 +3400,106 @@ model GoogleClassroomCourse {
   @@index([componentId])
   @@index([academicYear, state])
   @@map("google_classroom_courses")
+}
+
+// ╔══════════════════════════════════════════════════════════════════════════════╗
+// ║                          NOTIFICATIONS                                      ║
+// ╚══════════════════════════════════════════════════════════════════════════════╝
+
+/// Тип сповіщення. Категорія (для фільтра й налаштувань) виводиться з типу
+/// в коді — див. `notifications/notification-categories.ts`.
+enum NotificationType {
+  SCHEDULE_CANCELLED // Пару скасовано
+  SCHEDULE_TEACHER_CHANGE // Заміна викладача
+  SCHEDULE_ROOM_CHANGE // Інша аудиторія
+  SCHEDULE_MOVED // Пару перенесено
+  SCHEDULE_SUBSTITUTION_REMOVED // Зміну скасовано — пара за звичайним розкладом
+  SCHEDULE_PUBLISHED // Опубліковано розклад групи
+  SUBSTITUTION_ASSIGNED // Викладача призначено на заміну
+  JOURNAL_REMINDER // Нагадування заповнити журнал
+  ATTENDANCE_RISK // Відвідуваність нижче порогу
+  SURVEY_NEW // Нове опитування
+  SECURITY // Безпека акаунта (завжди увімкнено)
+}
+
+/// Платформа мобільного пристрою (FCM-токен).
+enum DevicePlatform {
+  IOS
+  ANDROID
+}
+
+/// In-app сповіщення користувача (стрічка в застосунку). Push — лише спосіб
+/// доставки: запис створюється завжди, навіть якщо push не надсилався.
+model Notification {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type  NotificationType
+  title String           @db.VarChar(200)
+  body  String           @db.VarChar(1000)
+  /// Deep-link: `{ route: '/schedule', date: 'YYYY-MM-DD', entryId, ... }`.
+  data  Json             @default("{}")
+
+  /// Ключ згортання: непрочитане сповіщення з тим самим ключем за останні
+  /// 3 хв оновлюється, а не дублюється (`schedule:{groupId}:{yyyy-mm-dd}`).
+  /// Також слугує маркером «вже сповіщено» для cron-нагадувань.
+  collapseKey String?   @map("collapse_key") @db.VarChar(200)
+  readAt      DateTime? @map("read_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+  @@index([collapseKey])
+  @@map("notifications")
+}
+
+/// FCM-токен пристрою. Токен унікальний глобально: при вході іншого
+/// користувача на тому ж пристрої токен перепризначається йому.
+model DeviceToken {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  token      String         @unique @db.VarChar(4096)
+  platform   DevicePlatform
+  appVersion String?        @map("app_version") @db.VarChar(50)
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+/// Налаштування сповіщень користувача. Рядка немає — діють значення за
+/// замовчуванням (ті самі, що й тут). Сповіщення безпеки не вимикаються.
+model NotificationPreference {
+  id     String @id @default(uuid())
+  userId String @unique @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  schedule             Boolean @default(true)
+  grades               Boolean @default(true)
+  /// Показувати значення оцінки в тексті push (за замовчуванням — ні).
+  showGradeValue       Boolean @default(false) @map("show_grade_value")
+  attendance           Boolean @default(true)
+  surveys              Boolean @default(true)
+  electives            Boolean @default(true)
+  journalReminder      Boolean @default(true) @map("journal_reminder")
+  curatorAttendance    Boolean @default(true) @map("curator_attendance")
+  curatorGroupSchedule Boolean @default(false) @map("curator_group_schedule")
+
+  /// Тихі години (Europe/Kyiv): push не надсилається, in-app лишається.
+  quietHoursEnabled   Boolean @default(true) @map("quiet_hours_enabled")
+  quietFrom           String  @default("22:00") @map("quiet_from") @db.VarChar(5)
+  quietTo             String  @default("07:00") @map("quiet_to") @db.VarChar(5)
+  journalReminderTime String  @default("18:00") @map("journal_reminder_time") @db.VarChar(5)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("notification_preferences")
 }

@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 
 import type { ScheduleDto } from './dto/schedule.dto'
 import type { ScheduleSettingsService } from './schedule-settings.service'
@@ -97,7 +98,8 @@ function makeService(options: Options = {}) {
 
 	const service = new ScheduleService(
 		prisma as unknown as ConstructorParameters<typeof ScheduleService>[0],
-		settings
+		settings,
+		new EventEmitter2()
 	)
 	jest.spyOn(service, 'toScheduleDto').mockResolvedValue({
 		id: SCHEDULE_ID

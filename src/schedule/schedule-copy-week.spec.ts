@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 
 import { CopyWeekSource } from './dto/schedule.dto'
 import type { ScheduleSettingsService } from './schedule-settings.service'
@@ -48,7 +49,8 @@ function makeService(options: { exists?: boolean; replaced?: number }) {
 	const settings = {} as unknown as ScheduleSettingsService
 	const service = new ScheduleService(
 		prisma as unknown as ConstructorParameters<typeof ScheduleService>[0],
-		settings
+		settings,
+		new EventEmitter2()
 	)
 	return { service, prisma }
 }

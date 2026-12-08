@@ -557,7 +557,7 @@ export class ScheduleController {
 		@Param('id') id: string,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.substitutionService.remove(id)
+		const result = await this.substitutionService.remove(id, userId)
 		await this.audit.record(userId, 'SUBSTITUTION_DELETE', result.id, {
 			subId: id
 		})

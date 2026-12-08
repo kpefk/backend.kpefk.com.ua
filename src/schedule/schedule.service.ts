@@ -4,6 +4,7 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import type { LessonType, Prisma, WeekParity } from '@prisma/client'
 
 import { parseDateOnly } from '@/attendance/attendance.calendar'
@@ -12,6 +13,10 @@ import {
 	WORKING_OVERRIDES_ARGS
 } from '@/curriculum/working-curricula/working-overrides'
 import { parseGroupName } from '@/groups/group-name'
+import {
+	NotificationEvents,
+	type SchedulesPublishedEvent
+} from '@/notifications/notification.events'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import type {
@@ -123,7 +128,8 @@ export class ScheduleService {
 
 	public constructor(
 		private readonly prisma: PrismaService,
-		private readonly settingsService: ScheduleSettingsService
+		private readonly settingsService: ScheduleSettingsService,
+		private readonly events: EventEmitter2
 	) {}
 
 	/** Ліміт пар на день для форми навчання групи цього РНП (ТЗ §3.4). */
@@ -2210,7 +2216,7 @@ export class ScheduleService {
 	): Promise<ScheduleDto> {
 		const schedule = await this.prisma.schedule.findUnique({
 			where: { id: scheduleId },
-			select: { id: true }
+			select: { id: true, status: true }
 		})
 		if (!schedule) throw new NotFoundException('Розклад не знайдено.')
 
@@ -2231,6 +2237,10 @@ export class ScheduleService {
 			where: { id: scheduleId },
 			data: { status: publish ? 'PUBLISHED' : 'DRAFT' }
 		})
+		// Повторне «опублікувати» вже опублікованого — не новина для студентів.
+		if (publish && schedule.status !== 'PUBLISHED') {
+			this.emitPublished([scheduleId])
+		}
 		return this.toScheduleDto(scheduleId)
 	}
 
@@ -2397,8 +2407,16 @@ export class ScheduleService {
 				data: { status: 'PUBLISHED' }
 			})
 			result.published = count
+			this.emitPublished(toPublish)
 		}
 		return result
+	}
+
+	/** Подія для модуля сповіщень (SCHEDULE_PUBLISHED студентам і викладачам). */
+	private emitPublished(scheduleIds: string[]): void {
+		this.events.emit(NotificationEvents.SCHEDULES_PUBLISHED, {
+			scheduleIds
+		} satisfies SchedulesPublishedEvent)
 	}
 }
 

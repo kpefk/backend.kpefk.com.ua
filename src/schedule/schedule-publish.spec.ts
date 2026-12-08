@@ -1,5 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { ClassroomType } from '@prisma/client'
+
+import { NotificationEvents } from '@/notifications/notification.events'
 
 import type { ScheduleDto } from './dto/schedule.dto'
 import type { ScheduleSettingsService } from './schedule-settings.service'
@@ -258,15 +261,17 @@ function makeService(
 		maxPairsForForm: jest.fn().mockResolvedValue(4)
 	} as unknown as ScheduleSettingsService
 
+	const events = new EventEmitter2()
 	const service = new ScheduleService(
 		prisma as unknown as ConstructorParameters<typeof ScheduleService>[0],
-		settings
+		settings,
+		events
 	)
 	jest.spyOn(service, 'toScheduleDto').mockResolvedValue({
 		id: SCHEDULE_ID
 	} as ScheduleDto)
 
-	return { service, prisma }
+	return { service, prisma, events }
 }
 
 describe('setStatus — публікація', () => {
@@ -397,7 +402,8 @@ describe('publishMany — масове затвердження', () => {
 			prisma as unknown as ConstructorParameters<
 				typeof ScheduleService
 			>[0],
-			{} as ScheduleSettingsService
+			{} as ScheduleSettingsService,
+			new EventEmitter2()
 		)
 		const collect = jest
 			.spyOn(service, 'collectBlockingConflicts')
@@ -442,5 +448,33 @@ describe('publishMany — масове затвердження', () => {
 			alreadyPublished: 1,
 			skipped: []
 		})
+	})
+})
+
+describe('setStatus / publishMany — подія для сповіщень', () => {
+	it('публікація чернетки емітить SCHEDULES_PUBLISHED', async () => {
+		const { service, events } = makeService([entry({ id: 'a' })])
+		const listener = jest.fn()
+		events.on(NotificationEvents.SCHEDULES_PUBLISHED, listener)
+		await service.setStatus(SCHEDULE_ID, true)
+		expect(listener).toHaveBeenCalledWith({ scheduleIds: [SCHEDULE_ID] })
+	})
+
+	it('повторна публікація й зняття публікації подію не емітять', async () => {
+		const { service, prisma, events } = makeService([entry({ id: 'a' })])
+		const listener = jest.fn()
+		events.on(NotificationEvents.SCHEDULES_PUBLISHED, listener)
+		await service.setStatus(SCHEDULE_ID, false)
+		prisma.schedule.findUnique.mockResolvedValue({
+			id: SCHEDULE_ID,
+			status: 'PUBLISHED',
+			academicYear: '2025-2026',
+			semesterNumber: 1,
+			workingCurriculumId: 'wc-1',
+			group: { _count: { students: 25 } },
+			entries: []
+		})
+		await service.setStatus(SCHEDULE_ID, true)
+		expect(listener).not.toHaveBeenCalled()
 	})
 })

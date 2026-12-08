@@ -117,6 +117,13 @@ const envShape = z.looseObject({
 	/** Дозволені Firebase App ID через кому (Android, iOS). */
 	FIREBASE_APP_CHECK_APP_IDS: z.string().optional(),
 
+	// ── Firebase Cloud Messaging (push-сповіщення) ──────────────────
+	/** Сервісний акаунт Firebase; не задано — push вимкнено, in-app працює. */
+	FIREBASE_PROJECT_ID: z.string().optional(),
+	FIREBASE_CLIENT_EMAIL: z.string().optional(),
+	/** PEM-ключ в один рядок з літеральними `\n`. */
+	FIREBASE_PRIVATE_KEY: z.string().optional(),
+
 	// ── ЄДЕБО ────────────────────────────────────────────────────────
 	EDEBO_CODE: numericString('EDEBO_CODE'),
 	EDBO_BASE_URL: z.url({ message: 'EDBO_BASE_URL має бути URL' }),
@@ -146,6 +153,20 @@ export const envSchema = envShape.superRefine((env, ctx) => {
 			path: ['FIREBASE_APP_CHECK_APP_IDS'],
 			message:
 				'FIREBASE_PROJECT_NUMBER і FIREBASE_APP_CHECK_APP_IDS задаються разом'
+		})
+	}
+	// Частковий конфіг FCM мовчки вимкнув би push — вимагаємо всі три або жодну.
+	const fcm = [
+		env.FIREBASE_PROJECT_ID,
+		env.FIREBASE_CLIENT_EMAIL,
+		env.FIREBASE_PRIVATE_KEY
+	].map(value => Boolean(value?.trim()))
+	if (fcm.some(Boolean) && !fcm.every(Boolean)) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['FIREBASE_PRIVATE_KEY'],
+			message:
+				'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL і FIREBASE_PRIVATE_KEY задаються разом'
 		})
 	}
 	// Production обслуговується лише по HTTPS: кука сесії без Secure пішла б

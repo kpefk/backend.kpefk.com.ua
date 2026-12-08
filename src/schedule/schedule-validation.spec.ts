@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 
 import type {
 	CreateScheduleEntryDto,
@@ -86,7 +87,8 @@ function makeService(
 
 	const service = new ScheduleService(
 		prisma as unknown as ConstructorParameters<typeof ScheduleService>[0],
-		settings
+		settings,
+		new EventEmitter2()
 	)
 
 	// toScheduleDto звертається до БД повторно — у цих тестах нас цікавить лише

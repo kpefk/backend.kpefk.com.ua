@@ -31,6 +31,7 @@ import { StudentJournalService } from './student-journal.service'
 		GroupAccessService
 	],
 	exports: [
+		AttendanceScheduleService,
 		AttendanceSummaryService,
 		JournalFinalsService,
 		AttendanceService,

@@ -72,6 +72,20 @@ describe('envSchema', () => {
 		).toContain('FIREBASE_PROJECT_NUMBER')
 	})
 
+	it('FCM: порожньо — push вимкнено, частковий конфіг — помилка', () => {
+		const fcm = {
+			FIREBASE_PROJECT_ID: 'mykpefk-mobile',
+			FIREBASE_CLIENT_EMAIL:
+				'push@mykpefk-mobile.iam.gserviceaccount.com',
+			FIREBASE_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\n…'
+		}
+		expect(issuePaths({ ...baseEnv, FIREBASE_PROJECT_ID: '' })).toEqual([])
+		expect(issuePaths({ ...baseEnv, ...fcm })).toEqual([])
+		expect(
+			issuePaths({ ...baseEnv, ...fcm, FIREBASE_PRIVATE_KEY: '' })
+		).toContain('FIREBASE_PRIVATE_KEY')
+	})
+
 	it('вимагає SESSION_SECURE=true у production', () => {
 		expect(issuePaths({ ...baseEnv, NODE_ENV: 'production' })).toContain(
 			'SESSION_SECURE'

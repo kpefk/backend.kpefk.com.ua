@@ -1,3 +1,5 @@
+import { EventEmitter2 } from '@nestjs/event-emitter'
+
 import type { PrismaService } from '@/prisma/prisma.service'
 
 import type { ScheduleSettingsService } from './schedule-settings.service'
@@ -15,7 +17,8 @@ function build() {
 	}
 	const service = new ScheduleService(
 		prisma as unknown as PrismaService,
-		{} as ScheduleSettingsService
+		{} as ScheduleSettingsService,
+		new EventEmitter2()
 	)
 	return { prisma, service }
 }

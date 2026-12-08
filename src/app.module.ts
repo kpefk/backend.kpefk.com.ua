@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { APP_GUARD } from '@nestjs/core'
+import { EventEmitterModule } from '@nestjs/event-emitter'
 import { ScheduleModule } from '@nestjs/schedule'
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 
@@ -32,6 +33,7 @@ import { GroupsModule } from './groups/groups.module'
 import { HealthModule } from './health/health.module'
 import { GoogleDriveModule } from './libs/google-drive/google-drive.module'
 import { MailModule } from './libs/mail/mail.module'
+import { NotificationsModule } from './notifications/notifications.module'
 import { PrismaModule } from './prisma/prisma.module'
 import { RatingModule } from './rating/rating.module'
 import { ScheduleModule as ScheduleFeatureModule } from './schedule/schedule.module'
@@ -45,6 +47,9 @@ import { UserModule } from './user/user.module'
 @Module({
 	imports: [
 		ScheduleModule.forRoot(),
+		// Доменні події (розклад, безпека) → модуль сповіщень. EventEmitter2
+		// глобальний: сервіси-джерела не залежать від NotificationsModule.
+		EventEmitterModule.forRoot(),
 		// Базовий ліміт запитів для ВСІХ роутів — застосовується глобально
 		// через APP_GUARD нижче. Жорсткіші/м'якші ліміти — точково через
 		// @Throttle() на конкретних роутах (логін, відновлення паролю,
@@ -109,6 +114,7 @@ import { UserModule } from './user/user.module'
 		CreditRecognitionModule,
 		AcademicMobilityModule,
 		AdmissionsModule,
+		NotificationsModule,
 		HealthModule
 	],
 	providers: [
