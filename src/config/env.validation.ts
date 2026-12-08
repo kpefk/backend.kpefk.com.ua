@@ -38,6 +38,13 @@ const numericString = (label: string) =>
 /** Обов'язковий непорожній рядок (секрети, логіни, ідентифікатори). */
 const required = (label: string) => z.string().min(1, `${label} не задано`)
 
+/** Версія застосунку `X.Y.Z` або порожньо (значення за замовчуванням). */
+const semverOrEmpty = (label: string) =>
+	z
+		.string()
+		.regex(/^(\d+\.\d+\.\d+)?$/, `${label} має бути версією X.Y.Z`)
+		.optional()
+
 const envShape = z.looseObject({
 	NODE_ENV: z.enum(['development', 'production', 'test'], {
 		message: "NODE_ENV має бути 'development' | 'production' | 'test'"
@@ -128,6 +135,15 @@ const envShape = z.looseObject({
 	FIREBASE_CLIENT_EMAIL: z.string().optional(),
 	/** PEM-ключ в один рядок з літеральними `\n`. */
 	FIREBASE_PRIVATE_KEY: z.string().optional(),
+
+	// ── Мобільний застосунок: примусове оновлення (GET /app/version) ──
+	/** Порожньо — 1.0.0. */
+	MOBILE_MIN_VERSION_IOS: semverOrEmpty('MOBILE_MIN_VERSION_IOS'),
+	MOBILE_MIN_VERSION_ANDROID: semverOrEmpty('MOBILE_MIN_VERSION_ANDROID'),
+	MOBILE_LATEST_VERSION_IOS: semverOrEmpty('MOBILE_LATEST_VERSION_IOS'),
+	MOBILE_LATEST_VERSION_ANDROID: semverOrEmpty(
+		'MOBILE_LATEST_VERSION_ANDROID'
+	),
 
 	// ── ЄДЕБО ────────────────────────────────────────────────────────
 	EDEBO_CODE: numericString('EDEBO_CODE'),

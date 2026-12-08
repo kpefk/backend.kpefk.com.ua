@@ -11,6 +11,7 @@ import redisConfig from '@/config/redis.config'
 import { AcademicMobilityModule } from './academic-mobility/academic-mobility.module'
 import { AdminModule } from './admin/admin.module'
 import { AdmissionsModule } from './admissions/admissions.module'
+import { AppVersionModule } from './app-version/app-version.module'
 import { AttendanceModule } from './attendance/attendance.module'
 import { AuthModule } from './auth/auth.module'
 import { AuthGuard } from './auth/guards/auth.guard'
@@ -115,6 +116,7 @@ import { UserModule } from './user/user.module'
 		AcademicMobilityModule,
 		AdmissionsModule,
 		NotificationsModule,
+		AppVersionModule,
 		HealthModule
 	],
 	providers: [
