@@ -92,6 +92,11 @@ const envShape = z.looseObject({
 	GOOGLE_RECAPTCHA_SECRET_KEY: required('GOOGLE_RECAPTCHA_SECRET_KEY'),
 	GOOGLE_CLIENT_ID: required('GOOGLE_CLIENT_ID'),
 	GOOGLE_CLIENT_SECRET: required('GOOGLE_CLIENT_SECRET'),
+	/**
+	 * Додаткові OAuth client ID (iOS/Android) через кому — дозволені `aud`
+	 * Google ID-токена для POST /auth/oauth/google/mobile (крім GOOGLE_CLIENT_ID).
+	 */
+	GOOGLE_MOBILE_CLIENT_IDS: z.string().optional(),
 	GOOGLE_WORKSPACE_ADMIN: z.email({
 		message: 'GOOGLE_WORKSPACE_ADMIN має бути email-адресою'
 	}),

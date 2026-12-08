@@ -16,8 +16,8 @@ import { UserService } from '@/user/user.service'
 import { Public } from '../decorators/public.decorator'
 import { AuthProviderGuard } from '../guards/provider.guard'
 import { regenerateSession } from '../session.util'
-import { effectiveTwoFactorMethod } from '../two-factor-auth/two-factor-method.util'
 
+import { oauthLoginRefusal } from './oauth-login.util'
 import { createOAuthState, isValidOAuthState } from './oauth-state.util'
 import { ProviderService } from './provider.service'
 
@@ -102,25 +102,12 @@ export class OAuthController {
 				.findByEmail(userInfo.email)
 				.catch(() => null)
 
-			if (!user) {
-				// Акаунт з таким email не знайдено — реєстрація тільки через форму
+			// Правила спільні з мобільним входом (POST /auth/oauth/google/mobile):
+			// акаунт має існувати, бути активним і без 2FA.
+			const refusal = oauthLoginRefusal(user)
+			if (refusal || !user) {
 				return res.redirect(
-					`${frontendUrl}/sign-in?error=account_not_found`
-				)
-			}
-
-			if (!user.isActive) {
-				return res.redirect(
-					`${frontendUrl}/sign-in?error=account_inactive`
-				)
-			}
-
-			// Google підтверджує лише володіння поштою, а не другий фактор.
-			// Сесію за OAuth для акаунтів з 2FA не видаємо — вхід за паролем
-			// і кодом (AuthService.login), інакше 2FA обходився б цим маршрутом.
-			if (effectiveTwoFactorMethod(user) !== 'NONE') {
-				return res.redirect(
-					`${frontendUrl}/sign-in?error=two_factor_required`
+					`${frontendUrl}/sign-in?error=${refusal ?? 'account_not_found'}`
 				)
 			}
 

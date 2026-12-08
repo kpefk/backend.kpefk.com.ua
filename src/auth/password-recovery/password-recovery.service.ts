@@ -3,11 +3,16 @@ import {
 	Injectable,
 	NotFoundException
 } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { TokenType } from '@prisma/client'
 import { hash } from 'argon2'
 import { v4 as uuidv4 } from 'uuid'
 
 import { MailService } from '@/libs/mail/mail.service'
+import {
+	NotificationEvents,
+	type SecurityEvent
+} from '@/notifications/notification.events'
 import { PrismaService } from '@/prisma/prisma.service'
 import { UserService } from '@/user/user.service'
 
@@ -28,7 +33,8 @@ export class PasswordRecoveryService {
 	public constructor(
 		private readonly prismaService: PrismaService,
 		private readonly userService: UserService,
-		private readonly mailService: MailService
+		private readonly mailService: MailService,
+		private readonly events: EventEmitter2
 	) {}
 
 	/**
@@ -92,6 +98,11 @@ export class PasswordRecoveryService {
 		await this.prismaService.token.delete({
 			where: { id: existingToken.id }
 		})
+
+		this.events.emit(NotificationEvents.SECURITY, {
+			userId: existingToken.userId,
+			kind: 'PASSWORD_CHANGED'
+		} satisfies SecurityEvent)
 
 		return true
 	}

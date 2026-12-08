@@ -6,12 +6,17 @@ import {
 	UnauthorizedException
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { TokenType, UserRole } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { randomBytes } from 'crypto'
 
 import { UpdateUserByAdminDto } from '@/admin/dto/update-user-by-admin.dto'
 import { MailService } from '@/libs/mail/mail.service'
+import {
+	NotificationEvents,
+	type SecurityEvent
+} from '@/notifications/notification.events'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { UpdateUserDto } from './dto/update-user.dto'
@@ -28,7 +33,8 @@ export class UserService {
 	public constructor(
 		private readonly prismaService: PrismaService,
 		private readonly mailService: MailService,
-		private readonly configService: ConfigService
+		private readonly configService: ConfigService,
+		private readonly events: EventEmitter2
 	) {}
 
 	/**
@@ -303,6 +309,11 @@ export class UserService {
 			where: { id: existingToken.id }
 		})
 
+		this.events.emit(NotificationEvents.SECURITY, {
+			userId: updated.id,
+			kind: 'EMAIL_CHANGED'
+		} satisfies SecurityEvent)
+
 		return updated
 	}
 
@@ -329,13 +340,20 @@ export class UserService {
 			)
 		}
 
-		return this.prismaService.user.update({
+		const updated = await this.prismaService.user.update({
 			where: { id: userId },
 			data: {
 				password: await hash(newPassword),
 				isFirstLogin: false
 			}
 		})
+
+		this.events.emit(NotificationEvents.SECURITY, {
+			userId,
+			kind: 'PASSWORD_CHANGED'
+		} satisfies SecurityEvent)
+
+		return updated
 	}
 
 	/**

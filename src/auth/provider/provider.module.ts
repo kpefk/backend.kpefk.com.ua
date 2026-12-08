@@ -2,6 +2,8 @@ import { DynamicModule, Module } from '@nestjs/common'
 
 import { UserModule } from '@/user/user.module'
 
+import { GoogleMobileAuthService } from './google-mobile-auth.service'
+import { MobileOAuthController } from './mobile-oauth.controller'
 import { OAuthController } from './oauth.controller'
 import {
 	ProviderOptionsSymbol,
@@ -19,10 +21,11 @@ export class ProviderModule {
 		return {
 			module: ProviderModule,
 			imports: [UserModule],
-			controllers: [OAuthController],
+			controllers: [OAuthController, MobileOAuthController],
 			providers: [
 				{ useValue: options, provide: ProviderOptionsSymbol },
-				ProviderService
+				ProviderService,
+				GoogleMobileAuthService
 			],
 			exports: [ProviderService]
 		}
@@ -32,14 +35,15 @@ export class ProviderModule {
 		return {
 			module: ProviderModule,
 			imports: [...(options.imports ?? []), UserModule],
-			controllers: [OAuthController],
+			controllers: [OAuthController, MobileOAuthController],
 			providers: [
 				{
 					useFactory: options.useFactory,
 					provide: ProviderOptionsSymbol,
 					inject: options.inject
 				},
-				ProviderService
+				ProviderService,
+				GoogleMobileAuthService
 			],
 			exports: [ProviderService]
 		}
