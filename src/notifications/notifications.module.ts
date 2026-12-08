@@ -12,9 +12,10 @@ import { FcmPushService } from './push/fcm-push.service'
 import { PushDispatcher } from './push/push-dispatcher.service'
 import { PushService } from './push/push.service'
 import { ScheduleNotificationsService } from './schedule-notifications.service'
+import { SurveyNotificationsService } from './survey-notifications.service'
 
 /**
- * In-app + push сповіщення. Джерела (розклад, авторизація) емітять доменні
+ * In-app + push сповіщення. Джерела (розклад, авторизація, опитування) емітять доменні
  * події через EventEmitter2 і від цього модуля не залежать.
  */
 @Module({
@@ -23,6 +24,7 @@ import { ScheduleNotificationsService } from './schedule-notifications.service'
 	providers: [
 		NotificationsService,
 		ScheduleNotificationsService,
+		SurveyNotificationsService,
 		NotificationsListener,
 		NotificationRemindersService,
 		PushDispatcher,

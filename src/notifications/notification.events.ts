@@ -11,7 +11,8 @@ export const NotificationEvents = {
 	SUBSTITUTION_UPSERTED: 'schedule.substitution.upserted',
 	SUBSTITUTION_REMOVED: 'schedule.substitution.removed',
 	SCHEDULES_PUBLISHED: 'schedule.published',
-	SECURITY: 'user.security'
+	SECURITY: 'user.security',
+	SURVEY_OPENED: 'survey.opened'
 } as const
 
 /** Знімок заміни — для видалення це єдине джерело даних (рядка вже немає). */
@@ -46,4 +47,8 @@ export interface SchedulesPublishedEvent {
 export interface SecurityEvent {
 	userId: string
 	kind: SecurityEventKind
+}
+
+export interface SurveyOpenedEvent {
+	surveyId: string
 }

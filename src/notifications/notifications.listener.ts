@@ -7,10 +7,12 @@ import {
 	type SchedulesPublishedEvent,
 	type SecurityEvent,
 	type SubstitutionRemovedEvent,
-	type SubstitutionUpsertedEvent
+	type SubstitutionUpsertedEvent,
+	type SurveyOpenedEvent
 } from './notification.events'
 import { NotificationsService } from './notifications.service'
 import { ScheduleNotificationsService } from './schedule-notifications.service'
+import { SurveyNotificationsService } from './survey-notifications.service'
 
 /**
  * Реагує на доменні події. Обробники асинхронні й ізольовані: збій
@@ -23,7 +25,8 @@ export class NotificationsListener {
 
 	public constructor(
 		private readonly schedule: ScheduleNotificationsService,
-		private readonly notifications: NotificationsService
+		private readonly notifications: NotificationsService,
+		private readonly surveys: SurveyNotificationsService
 	) {}
 
 	@OnEvent(NotificationEvents.SUBSTITUTION_UPSERTED, { async: true })
@@ -67,6 +70,13 @@ export class NotificationsListener {
 				}
 			])
 		)
+	}
+
+	@OnEvent(NotificationEvents.SURVEY_OPENED, { async: true })
+	public async handleSurveyOpened(event: SurveyOpenedEvent): Promise<void> {
+		await this.safely('survey opened', async () => {
+			await this.surveys.announceSurvey(event.surveyId, new Date())
+		})
 	}
 
 	private async safely(

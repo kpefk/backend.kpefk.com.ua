@@ -177,6 +177,33 @@ export function schedulePublishedText(input: {
 			}
 }
 
+/**
+ * Нове опитування. `closesOn` — дата завершення за Києвом (`YYYY-MM-DD`),
+ * null — без дедлайну.
+ */
+export function surveyNewText(input: {
+	title: string
+	closesOn: string | null
+	today: string
+}): NotificationText {
+	const deadline = input.closesOn
+		? ` Відповідь до ${formatDeadline(input.closesOn, input.today)}`
+		: ''
+	return {
+		title: 'Нове опитування',
+		body: `«${input.title}».${deadline}`
+	}
+}
+
+/** Дедлайн: `сьогодні` / `завтра` / `15 грудня`. */
+function formatDeadline(date: string, today: string): string {
+	const diff = daysBetween(today, date)
+	if (diff === 0) return 'сьогодні'
+	if (diff === 1) return 'завтра'
+	const d = new Date(`${date}T00:00:00Z`)
+	return `${d.getUTCDate()} ${MONTHS_GENITIVE[d.getUTCMonth()]}`
+}
+
 export function journalReminderText(count: number): NotificationText {
 	return {
 		title: 'Заповніть журнал',
@@ -209,6 +236,7 @@ export type SecurityEventKind =
 	| 'NEW_DEVICE'
 	| 'TWO_FACTOR_ENABLED'
 	| 'TWO_FACTOR_DISABLED'
+	| 'TWO_FACTOR_RESET'
 
 export function securityText(kind: SecurityEventKind): NotificationText {
 	const hint = 'Якщо це були не ви — негайно змініть пароль.'
@@ -226,5 +254,10 @@ export function securityText(kind: SecurityEventKind): NotificationText {
 			return { title: 'Двофакторну автентифікацію увімкнено', body: hint }
 		case 'TWO_FACTOR_DISABLED':
 			return { title: 'Двофакторну автентифікацію вимкнено', body: hint }
+		case 'TWO_FACTOR_RESET':
+			return {
+				title: 'Двофакторну автентифікацію скинуто',
+				body: 'Адміністратор вимкнув 2FA для вашого акаунта. Увімкніть її знову в налаштуваннях безпеки.'
+			}
 	}
 }

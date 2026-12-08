@@ -75,7 +75,7 @@ Every route requires authentication by default; see
 - **EDBO synchronization** — incremental daily cron sync + manual trigger endpoints (admin only); students, staff, study programs, university info
 - **Google Workspace / Drive / Classroom** — corporate email provisioning, file storage via service account
 - **Email** — SMTP delivery for 2FA codes, password reset, account verification (React Email templates)
-- **Notifications** — in-app feed + FCM push (schedule changes, journal reminders, attendance risk, security); see [Mobile API & notifications](#mobile-api--notifications)
+- **Notifications** — in-app feed + FCM push (schedule changes, journal reminders, attendance risk, new surveys, security); see [Mobile API & notifications](#mobile-api--notifications)
 - **Health checks** — `GET /health` (liveness) and `GET /health/ready` (PostgreSQL + Redis readiness)
 - **Startup config validation** — Zod schema; a missing or malformed variable aborts the boot
 
@@ -688,12 +688,21 @@ hands push to `PushDispatcher`.
 - **Crons (Europe/Kyiv):** journal reminder every 15 min at each teacher's
   `journalReminderTime` (finished lessons today without attendance marks, once
   a day); attendance risk daily at 04:00 (semester attendance < 75% after ≥ 10
-  lessons, student + curator, once per semester).
+  lessons, student + curator, once per semester); deferred surveys every 15 min.
+- **New surveys (`SURVEY_NEW`):** emitted on `DRAFT → OPEN`; recipients are
+  active students of the target groups (all active students if none). Announced
+  once per survey (marker `collapseKey = survey:{id}`), so re-opening after a
+  revert to draft does not re-send. If `opensAt` is in the future, the cron
+  announces it when `opensAt` arrives.
+- **Security events:** password change / recovery, email change, new device,
+  2FA enabled / disabled (`TwoFactorSettingsService`), 2FA reset by an
+  administrator (`UserService.resetTwoFactor`). Always on.
 - **Push `data`** (all strings): `notificationId`, `type`, `route`, plus ids —
   schedule: `{ route: '/schedule', date, entryId, groupId, substitutionType }`;
   publish: `{ route: '/schedule', scheduleId, groupId }`; journal:
   `{ route: '/journal', date }`; attendance: `{ route: '/attendance' |
-  '/group/attendance', studentId[, groupId] }`; security:
+  '/group/attendance', studentId[, groupId] }`; survey:
+  `{ route: '/surveys', surveyId }`; security:
   `{ route: '/settings/security', kind }`.
 
 ---

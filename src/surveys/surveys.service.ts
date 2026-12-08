@@ -5,6 +5,7 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import {
 	Prisma,
 	SurveyQuestionType,
@@ -14,6 +15,10 @@ import {
 
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { resolveOwnStudentId } from '@/libs/common/own-student'
+import {
+	NotificationEvents,
+	type SurveyOpenedEvent
+} from '@/notifications/notification.events'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import type {
@@ -61,7 +66,10 @@ type AdminRow = Prisma.SurveyGetPayload<{ include: typeof ADMIN_INCLUDE }>
 export class SurveysService {
 	private readonly logger = new Logger(SurveysService.name)
 
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly events: EventEmitter2
+	) {}
 
 	// ── Admin: CRUD ────────────────────────────────────────────────────────────
 
@@ -289,6 +297,11 @@ export class SurveysService {
 		this.logger.log(
 			`[Survey] id=${id} status ${survey.status} → ${status} by role=${role}`
 		)
+		if (status === SurveyStatus.OPEN) {
+			this.events.emit(NotificationEvents.SURVEY_OPENED, {
+				surveyId: id
+			} satisfies SurveyOpenedEvent)
+		}
 		return this.toAdminDto(row)
 	}
 
