@@ -30,6 +30,7 @@ import {
 	PracticePeriodsQueryDto,
 	UpdatePracticePeriodDto
 } from './dto/practice-period.dto'
+import { MyScheduleDto, MyScheduleQueryDto } from './dto/schedule-me.dto'
 import {
 	AcademicYearQueryDto,
 	DayScheduleQueryDto,
@@ -58,6 +59,7 @@ import {
 import { ScheduleAuditService } from './schedule-audit.service'
 import { ScheduleExportService } from './schedule-export.service'
 import { ScheduleGeneratorService } from './schedule-generator.service'
+import { ScheduleMeService } from './schedule-me.service'
 import { SchedulePracticeService } from './schedule-practice.service'
 import { ScheduleSettingsService } from './schedule-settings.service'
 import { ScheduleSubstitutionService } from './schedule-substitution.service'
@@ -86,7 +88,8 @@ export class ScheduleController {
 		private readonly substitutionService: ScheduleSubstitutionService,
 		private readonly exportService: ScheduleExportService,
 		private readonly practiceService: SchedulePracticeService,
-		private readonly audit: ScheduleAuditService
+		private readonly audit: ScheduleAuditService,
+		private readonly meService: ScheduleMeService
 	) {}
 
 	// ── Read ───────────────────────────────────────────────────────────────────
@@ -108,6 +111,25 @@ export class ScheduleController {
 			query.academicYear,
 			query.semesterNumber
 		)
+	}
+
+	@ApiOperation({
+		summary: 'Мій розклад по датах (мобільний застосунок)',
+		description:
+			'Конкретні заняття поточного користувача на кожну дату діапазону ' +
+			'(до 31 дня): лише опубліковані розклади, парність тижня з періоду ' +
+			'розкладу, суботні дати, підгрупа студента, заміни (скасовані — ' +
+			"status: 'CANCELLED', змінені — change: { type, before, after, reason }) " +
+			'і час дзвінків.'
+	})
+	@ApiResponse({ status: 200, type: MyScheduleDto })
+	@Get('me')
+	@HttpCode(HttpStatus.OK)
+	public getMySchedule(
+		@Authorized('id') userId: string,
+		@Query() query: MyScheduleQueryDto
+	): Promise<MyScheduleDto> {
+		return this.meService.getMySchedule(userId, query.from, query.to)
 	}
 
 	@ApiOperation({
