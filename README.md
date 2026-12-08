@@ -75,6 +75,7 @@ Every route requires authentication by default; see
 - **EDBO synchronization** — incremental daily cron sync + manual trigger endpoints (admin only); students, staff, study programs, university info
 - **Google Workspace / Drive / Classroom** — corporate email provisioning, file storage via service account
 - **Email** — SMTP delivery for 2FA codes, password reset, account verification (React Email templates)
+- **Notifications** — in-app feed + FCM push (schedule changes, journal reminders, attendance risk, security); see [Mobile API & notifications](#mobile-api--notifications)
 - **Health checks** — `GET /health` (liveness) and `GET /health/ready` (PostgreSQL + Redis readiness)
 - **Startup config validation** — Zod schema; a missing or malformed variable aborts the boot
 
@@ -638,10 +639,62 @@ bunx prisma studio
 | EDBO Sync | `/edbo/sync/` | Manual sync triggers |
 | University | `/university/` | Institution info from EDBO |
 | Entrance | `/entrance/` | EDBO admission campaign API (admin only) |
+| Notifications | `/notifications/` | In-app feed, FCM devices, preferences |
+| Mobile app | `/app/` | App version check for forced updates (public) |
 | Health | `/health/` | Liveness/readiness probe (public) |
 
 Full interactive documentation is available at Swagger UI (`/docs`) — **in
 development only**; it is not mounted in production.
+
+---
+
+## Mobile API & notifications
+
+Backend for the Flutter app. Auth is the same session cookie as the web
+client (the app keeps the cookie jar).
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /app/version` (public) | `{ minSupported: { ios, android }, latest: { ios, android } }` from `MOBILE_MIN_VERSION_*` / `MOBILE_LATEST_VERSION_*` (empty → `1.0.0`) |
+| `POST /auth/oauth/google/mobile` (public) | `{ idToken }` from native Google Sign-In → same session as web OAuth. Audience: `GOOGLE_CLIENT_ID` + `GOOGLE_MOBILE_CLIENT_IDS`. Refusals — `401 { error: account_not_found \| account_inactive \| two_factor_required \| oauth_failed }` |
+| `GET /schedule/me?from=&to=` | Resolved lessons per date (≤ 31 days): published schedules, week parity, Saturdays, subgroup, substitutions (`status: SCHEDULED \| CANCELLED \| MOVED`, `change: { type, before, after, reason }`), bell times |
+| `POST /notifications/devices` / `DELETE /notifications/devices/:token` | Register / remove FCM token (re-assigned to the current user if it belonged to another) |
+| `GET /notifications?cursor=&limit=&category=` | Feed, newest first, `{ items, nextCursor, unreadCount }`; `GET /notifications/unread-count` |
+| `PATCH /notifications/:id/read`, `POST /notifications/read-all` | Mark read |
+| `GET/PATCH /notifications/preferences` | Per-category switches, quiet hours, journal reminder time |
+
+**How it works.** Schedule/auth services only emit domain events
+(`@nestjs/event-emitter`, names in `src/notifications/notification.events.ts`);
+`NotificationsListener` picks recipients, writes in-app `Notification` rows and
+hands push to `PushDispatcher`.
+
+- **Recipients of a substitution** (entry E, date D): active students of E's
+  group (only E's subgroup via `StudentSubgroup`), E's teacher, the replacement
+  teacher (`SUBSTITUTION_ASSIGNED`), a replacement teacher who was un-assigned,
+  and the group curator if `curatorGroupSchedule` is on. Users are linked via
+  `Student.userId` / `Teacher.userId`; draft schedules and past dates are skipped.
+- **Push rules:** in-app is always written; push only for dates within 14 days,
+  not if the category is switched off, not in quiet hours (Europe/Kyiv) unless
+  the change is for today or the type is `SUBSTITUTION_ASSIGNED` / `SECURITY`.
+  Priority `high` for today/tomorrow.
+- **Collapse:** `collapseKey = schedule:{groupId}:{date}`; an unread one created
+  in the last 3 minutes is updated instead (title becomes «Зміни в розкладі ·
+  … (N)»), and no second push is sent.
+- **Delivery:** FCM via `firebase-admin` (`FIREBASE_PROJECT_ID`,
+  `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` — all or none; none → push
+  off, logged once). No queue on purpose: push is fire-and-forget after the DB
+  write with 3 in-memory attempts (2 s / 8 s backoff); a restart can drop a
+  pending push, never the in-app notification. Unregistered tokens are deleted.
+- **Crons (Europe/Kyiv):** journal reminder every 15 min at each teacher's
+  `journalReminderTime` (finished lessons today without attendance marks, once
+  a day); attendance risk daily at 04:00 (semester attendance < 75% after ≥ 10
+  lessons, student + curator, once per semester).
+- **Push `data`** (all strings): `notificationId`, `type`, `route`, plus ids —
+  schedule: `{ route: '/schedule', date, entryId, groupId, substitutionType }`;
+  publish: `{ route: '/schedule', scheduleId, groupId }`; journal:
+  `{ route: '/journal', date }`; attendance: `{ route: '/attendance' |
+  '/group/attendance', studentId[, groupId] }`; security:
+  `{ route: '/settings/security', kind }`.
 
 ---
 
