@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { EventEmitter2 } from '@nestjs/event-emitter'
-import { TokenType, UserRole } from '@prisma/client'
+import { TokenType, TwoFactorMethod, UserRole } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { randomBytes } from 'crypto'
 
@@ -354,6 +354,28 @@ export class UserService {
 		} satisfies SecurityEvent)
 
 		return updated
+	}
+
+	/**
+	 * Скидає двофакторну автентифікацію користувача адміністратором
+	 * (втрачено телефон/доступ до пошти). Користувач отримує подію безпеки.
+	 * @param targetUserId - ID користувача, якому скидають 2FA.
+	 */
+	public async resetTwoFactor(targetUserId: string): Promise<void> {
+		await this.prismaService.user.update({
+			where: { id: targetUserId },
+			data: {
+				twoFactorMethod: TwoFactorMethod.NONE,
+				isTwoFactorEnabled: false,
+				totpSecret: null,
+				totpVerifiedAt: null
+			}
+		})
+
+		this.events.emit(NotificationEvents.SECURITY, {
+			userId: targetUserId,
+			kind: 'TWO_FACTOR_RESET'
+		} satisfies SecurityEvent)
 	}
 
 	/**

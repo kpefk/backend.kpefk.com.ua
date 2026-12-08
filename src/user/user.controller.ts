@@ -18,13 +18,12 @@ import {
 	ApiTags
 } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { TwoFactorMethod, UserRole } from '@prisma/client'
+import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { Public } from '@/auth/decorators/public.decorator'
-import { PrismaService } from '@/prisma/prisma.service'
 
 import { ChangePasswordDto } from './dto/change-password.dto'
 import { RequestEmailChangeDto } from './dto/request-email-change.dto'
@@ -45,7 +44,6 @@ export class UserController {
 	 */
 	public constructor(
 		private readonly userService: UserService,
-		private readonly prisma: PrismaService,
 		private readonly configService: ConfigService
 	) {}
 
@@ -247,15 +245,7 @@ export class UserController {
 	public async reset2FA(
 		@Param('id') id: string
 	): Promise<{ success: boolean }> {
-		await this.prisma.user.update({
-			where: { id },
-			data: {
-				twoFactorMethod: TwoFactorMethod.NONE,
-				isTwoFactorEnabled: false,
-				totpSecret: null,
-				totpVerifiedAt: null
-			}
-		})
+		await this.userService.resetTwoFactor(id)
 		return { success: true }
 	}
 }

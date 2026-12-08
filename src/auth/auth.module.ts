@@ -14,6 +14,7 @@ import { AuthService } from './auth.service'
 import { PasswordRecoveryModule } from './password-recovery/password-recovery.module'
 import { TotpService } from './two-factor-auth/totp.service'
 import { TwoFactorAuthService } from './two-factor-auth/two-factor-auth.service'
+import { TwoFactorSettingsService } from './two-factor-auth/two-factor-settings.service'
 import { TwoFactorController } from './two-factor-auth/two-factor.controller'
 
 @Module({
@@ -32,6 +33,7 @@ import { TwoFactorController } from './two-factor-auth/two-factor.controller'
 		UserService,
 		MailService,
 		TwoFactorAuthService,
+		TwoFactorSettingsService,
 		TotpService
 	],
 	exports: [AuthService]
