@@ -77,7 +77,9 @@ export class GoogleMobileAuthService {
 				'Не вдалося зберегти сесію. Спробуйте ще раз.'
 			)
 		}
-		return { user: new UserEntity(user) }
+		return {
+			user: new UserEntity(await this.userService.markLoggedIn(user))
+		}
 	}
 
 	/** Email з валідного ID-токена; лише підтверджена Google адреса. */

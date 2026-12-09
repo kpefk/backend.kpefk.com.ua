@@ -480,11 +480,13 @@ export class AuthService {
 	): Promise<{ user: UserEntity }> {
 		try {
 			await regenerateSession(req, user.id)
-			return { user: new UserEntity(user) }
 		} catch {
 			throw new InternalServerErrorException(
 				'Не вдалося зберегти сесію. Будь ласка, перевірте налаштування сесії.'
 			)
+		}
+		return {
+			user: new UserEntity(await this.userService.markLoggedIn(user))
 		}
 	}
 

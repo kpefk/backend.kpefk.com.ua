@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { EventEmitter2 } from '@nestjs/event-emitter'
-import { TokenType, TwoFactorMethod, UserRole } from '@prisma/client'
+import { TokenType, TwoFactorMethod, type User, UserRole } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { randomBytes } from 'crypto'
 
@@ -315,6 +315,22 @@ export class UserService {
 		} satisfies SecurityEvent)
 
 		return updated
+	}
+
+	/**
+	 * Фіксує, що користувач уже входив у систему (поле «Перший вхід» в адмінці
+	 * і лічильник «ще не входили» у статистиці). Викликається з усіх шляхів
+	 * входу: пароль, Google OAuth (веб), Google ID-токен (мобільний).
+	 * @param user - Користувач, для якого щойно створено сесію.
+	 * @returns Користувач з актуальним `isFirstLogin`.
+	 */
+	public async markLoggedIn(user: User): Promise<User> {
+		if (!user.isFirstLogin) return user
+
+		return this.prismaService.user.update({
+			where: { id: user.id },
+			data: { isFirstLogin: false }
+		})
 	}
 
 	/**

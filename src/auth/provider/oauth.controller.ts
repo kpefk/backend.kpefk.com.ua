@@ -112,6 +112,7 @@ export class OAuthController {
 			}
 
 			await regenerateSession(req, user.id)
+			await this.userService.markLoggedIn(user)
 
 			res.redirect(`${frontendUrl}/dashboard`)
 		} catch {

@@ -39,12 +39,13 @@ describe('OAuthController', () => {
 	)
 	const findUserByCode = jest.fn()
 	const findByEmail = jest.fn()
+	const markLoggedIn = jest.fn()
 
 	const controller = new OAuthController(
 		{
 			findByService: () => ({ getAuthUrl, findUserByCode })
 		} as unknown as ProviderService,
-		{ findByEmail } as unknown as UserService,
+		{ findByEmail, markLoggedIn } as unknown as UserService,
 		{ getOrThrow: () => FRONTEND } as unknown as ConfigService
 	)
 
@@ -121,6 +122,7 @@ describe('OAuthController', () => {
 			await controller.callback('google', 'code', 'expected', req, res)
 
 			expect(session.userId).toBe('u1')
+			expect(markLoggedIn).toHaveBeenCalledWith(activeUser)
 			expect(redirect).toHaveBeenCalledWith(`${FRONTEND}/dashboard`)
 		})
 
