@@ -25,3 +25,20 @@ export function regenerateSession(req: Request, userId: string): Promise<void> {
 		})
 	})
 }
+
+/**
+ * Знищує сесію (вихід примусово, напр. для деактивованого акаунта).
+ * Сесія лежить у Redis, тож без цього cookie лишалася б дійсною до кінця
+ * строку дії.
+ */
+export function destroySession(req: Request): Promise<void> {
+	return new Promise<void>((resolve, reject) => {
+		req.session.destroy(error => {
+			if (error) {
+				reject(toError(error))
+				return
+			}
+			resolve()
+		})
+	})
+}

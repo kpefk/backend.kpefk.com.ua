@@ -2,19 +2,24 @@ import {
 	CanActivate,
 	ExecutionContext,
 	Injectable,
+	Logger,
 	UnauthorizedException
 } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
+import type { Request } from 'express'
 
 import { UserService } from '@/user/user.service'
 
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
+import { destroySession } from '../session.util'
 
 /**
  * Guard for checking user authentication.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
+	private readonly logger = new Logger(AuthGuard.name)
+
 	/**
 	 * Constructor of the authentication guard.
 	 * @param userService - Service for user operations.
@@ -38,12 +43,11 @@ export class AuthGuard implements CanActivate {
 		)
 		if (isPublic) return true
 
-		const request = context.switchToHttp().getRequest<
-			Request & {
-				session: { userId?: string }
-				user: unknown
-			}
-		>()
+		// Express Request: `session.userId` — з доповнення SessionData
+		// (src/express-session.d.ts), `user` кладе сюди цей guard.
+		const request = context
+			.switchToHttp()
+			.getRequest<Request & { user?: unknown }>()
 
 		// Цей guard виконується двічі на захищених роутах: спершу глобально
 		// (APP_GUARD), потім ще раз через @Authorization() на контролері.
@@ -64,6 +68,19 @@ export class AuthGuard implements CanActivate {
 					'Користувач не авторизований. Будь ласка, увійдіть в систему, щоб отримати доступ.'
 				)
 			})
+
+		// Деактивація має діяти одразу, а не після закінчення строку cookie
+		// (SESSION_MAX_AGE, типово 30 днів): сесію знищуємо, доступ закриваємо.
+		if (!user.isActive) {
+			await destroySession(request).catch((error: unknown) => {
+				this.logger.warn(
+					`Не вдалося знищити сесію деактивованого користувача ${user.id}: ${error instanceof Error ? error.message : String(error)}`
+				)
+			})
+			throw new UnauthorizedException(
+				'Ваш акаунт деактивовано. Зверніться до адміністратора.'
+			)
+		}
 
 		request.user = user
 
