@@ -6,14 +6,19 @@ import {
 	HttpCode,
 	HttpStatus,
 	Param,
+	Patch,
 	Post
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
+import { UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
-import { STAFF_MANAGE_ROLES } from './attestations.constants'
-import { CreateQualificationUpgradeDto } from './dto/create-qualification-upgrade.dto'
+import {
+	CreateQualificationUpgradeDto,
+	UpdateQualificationUpgradeDto
+} from './dto/create-qualification-upgrade.dto'
+import { QualificationUpgradesEdboService } from './qualification-upgrades-edbo.service'
 import { QualificationUpgradesService } from './qualification-upgrades.service'
 
 @ApiTags('Підвищення кваліфікації')
@@ -22,7 +27,8 @@ import { QualificationUpgradesService } from './qualification-upgrades.service'
 @Authorization()
 export class QualificationUpgradesController {
 	public constructor(
-		private readonly service: QualificationUpgradesService
+		private readonly service: QualificationUpgradesService,
+		private readonly edboService: QualificationUpgradesEdboService
 	) {}
 
 	@ApiOperation({
@@ -35,11 +41,11 @@ export class QualificationUpgradesController {
 		return this.service.findAll(teacherId)
 	}
 
+	// Читати може будь-хто з авторизованих (картка викладача), вносити й
+	// змінювати — лише адміністратор.
 	@ApiOperation({ summary: 'Додати запис підвищення кваліфікації' })
 	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
-	// Читати може будь-хто з авторизованих (картка викладача), змінювати —
-	// лише керівництво, як і атестації.
-	@Authorization(...STAFF_MANAGE_ROLES)
+	@Authorization(UserRole.ADMINISTRATOR)
 	@Post()
 	@HttpCode(HttpStatus.CREATED)
 	public create(
@@ -49,10 +55,41 @@ export class QualificationUpgradesController {
 		return this.service.create(teacherId, dto)
 	}
 
-	@ApiOperation({ summary: 'Видалити запис підвищення кваліфікації' })
+	@ApiOperation({ summary: 'Змінити ручний запис підвищення кваліфікації' })
 	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
 	@ApiParam({ name: 'id', description: 'ID запису' })
-	@Authorization(...STAFF_MANAGE_ROLES)
+	@Authorization(UserRole.ADMINISTRATOR)
+	@Patch(':id')
+	@HttpCode(HttpStatus.OK)
+	public update(
+		@Param('teacherId') teacherId: string,
+		@Param('id') id: string,
+		@Body() dto: UpdateQualificationUpgradeDto
+	) {
+		return this.service.update(teacherId, id, dto)
+	}
+
+	@ApiOperation({
+		summary: 'Дописати ручний запис у CoursesInfo картки ЄДЕБО',
+		description:
+			'POST api/university/staff/update. Лише production — в інших тірах 403.'
+	})
+	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
+	@ApiParam({ name: 'id', description: 'ID запису' })
+	@Authorization(UserRole.ADMINISTRATOR)
+	@Post(':id/edbo')
+	@HttpCode(HttpStatus.OK)
+	public pushToEdbo(
+		@Param('teacherId') teacherId: string,
+		@Param('id') id: string
+	) {
+		return this.edboService.pushToEdbo(teacherId, id)
+	}
+
+	@ApiOperation({ summary: 'Видалити ручний запис підвищення кваліфікації' })
+	@ApiParam({ name: 'teacherId', description: 'ID викладача' })
+	@ApiParam({ name: 'id', description: 'ID запису' })
+	@Authorization(UserRole.ADMINISTRATOR)
 	@Delete(':id')
 	@HttpCode(HttpStatus.OK)
 	public remove(

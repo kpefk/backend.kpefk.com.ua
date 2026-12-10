@@ -325,7 +325,7 @@ effective limit is halved.
 | `CurriculumComponentTerm` | Per-semester distribution of ECTS, hours, control form |
 | `TeacherLoadSubjectAssignment` | Confirmed teaching load at component level |
 | `TeacherLoadLessonAssignment` | Per-lesson-type detail with optional teacher override |
-| `TeacherQualificationUpgrade` | Professional development record (auto-parsed from EDBO or manual) |
+| `TeacherQualificationUpgrade` | Professional development record (auto-parsed from EDBO or entered manually by an administrator; a manual record can be appended to the EDBO staff card's `CoursesInfo` via `POST /staff/:teacherId/qualification-upgrades/:id/edbo`) |
 | `ElectiveBlockSeason` | Published elective block for a specific academic year |
 | `ElectiveOffering` | Specific discipline available to students within a season |
 | `StudentElectiveSelection` | Canonical record of student's elective choice |

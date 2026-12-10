@@ -36,6 +36,7 @@ describe('політика тіра', () => {
 describe('EdboService.isWriteOperation', () => {
 	/** Повний перелік write-ендпоінтів, які викликає застосунок. */
 	const WRITES = [
+		'/api/university/staff/update',
 		'/api/entrance/cancellation/add',
 		'/api/entrance/cancellation/update',
 		'/api/entrance/cancellation/del',

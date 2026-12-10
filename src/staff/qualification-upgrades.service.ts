@@ -1,13 +1,17 @@
 import {
-	BadRequestException,
+	ConflictException,
 	Injectable,
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
+import { Prisma, TeacherQualificationUpgrade } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
-import { CreateQualificationUpgradeDto } from './dto/create-qualification-upgrade.dto'
+import {
+	CreateQualificationUpgradeDto,
+	UpdateQualificationUpgradeDto
+} from './dto/create-qualification-upgrade.dto'
 
 /**
  * Управляє записами підвищення кваліфікації педагогічних працівників.
@@ -23,7 +27,9 @@ export class QualificationUpgradesService {
 
 	public constructor(private readonly prisma: PrismaService) {}
 
-	public async findAll(teacherId: string) {
+	public async findAll(
+		teacherId: string
+	): Promise<TeacherQualificationUpgrade[]> {
 		const teacher = await this.prisma.teacher.findUnique({
 			where: { id: teacherId }
 		})
@@ -31,57 +37,120 @@ export class QualificationUpgradesService {
 
 		return this.prisma.teacherQualificationUpgrade.findMany({
 			where: { teacherId },
-			orderBy: { startDate: 'desc' }
+			orderBy: [{ endDate: 'desc' }, { createdAt: 'desc' }]
 		})
 	}
 
-	public async create(teacherId: string, dto: CreateQualificationUpgradeDto) {
+	public async create(
+		teacherId: string,
+		dto: CreateQualificationUpgradeDto
+	): Promise<TeacherQualificationUpgrade> {
 		const teacher = await this.prisma.teacher.findUnique({
-			where: { id: teacherId }
+			where: { id: teacherId },
+			select: { id: true }
 		})
 		if (!teacher) throw new NotFoundException('Викладача не знайдено.')
 
-		const start = new Date(dto.startDate)
-		const end = new Date(dto.endDate)
-		if (end <= start) {
-			throw new BadRequestException(
-				'Дата закінчення повинна бути пізніше дати початку.'
-			)
-		}
-
+		const issueDate = new Date(dto.issueDate)
 		const record = await this.prisma.teacherQualificationUpgrade.create({
 			data: {
 				teacherId,
-				courseName: dto.courseName,
-				organizationName: dto.organizationName,
-				startDate: start,
-				endDate: end,
+				source: 'MANUAL',
+				organizationName: dto.organizationName.trim(),
+				documentType: dto.documentType.trim(),
+				certificateNumber: this.normalizeOptional(
+					dto.certificateNumber
+				),
+				courseName: dto.courseName.trim(),
+				// Документ має лише дату видачі — вона ж і період проходження.
+				startDate: issueDate,
+				endDate: issueDate,
 				hours: dto.hours,
-				certificateNumber: dto.certificateNumber
+				ectsCredits: dto.ectsCredits ?? null
 			}
 		})
 
 		// SOFT WARN: перевірити, чи вистачає годин за останні 5 років
-		await this.checkFiveYearQuota(teacherId, end)
+		await this.checkFiveYearQuota(teacherId, issueDate)
 
 		return record
 	}
 
-	public async remove(teacherId: string, upgradeId: string) {
+	public async update(
+		teacherId: string,
+		upgradeId: string,
+		dto: UpdateQualificationUpgradeDto
+	): Promise<TeacherQualificationUpgrade> {
+		await this.findManualOrThrow(teacherId, upgradeId)
+
+		const data: Prisma.TeacherQualificationUpgradeUpdateInput = {}
+		if (dto.organizationName !== undefined)
+			data.organizationName = dto.organizationName.trim()
+		if (dto.documentType !== undefined)
+			data.documentType = dto.documentType.trim()
+		if (dto.certificateNumber !== undefined)
+			data.certificateNumber = this.normalizeOptional(
+				dto.certificateNumber
+			)
+		if (dto.courseName !== undefined)
+			data.courseName = dto.courseName.trim()
+		if (dto.issueDate !== undefined) {
+			const issueDate = new Date(dto.issueDate)
+			data.startDate = issueDate
+			data.endDate = issueDate
+		}
+		if (dto.hours !== undefined) data.hours = dto.hours
+		if (dto.ectsCredits !== undefined) data.ectsCredits = dto.ectsCredits
+
+		return this.prisma.teacherQualificationUpgrade.update({
+			where: { id: upgradeId },
+			data
+		})
+	}
+
+	public async remove(
+		teacherId: string,
+		upgradeId: string
+	): Promise<TeacherQualificationUpgrade> {
+		await this.findManualOrThrow(teacherId, upgradeId)
+		return this.prisma.teacherQualificationUpgrade.delete({
+			where: { id: upgradeId }
+		})
+	}
+
+	/**
+	 * Змінювати можна лише ручні записи, ще не передані в ЄДЕБО: EDEBO_PARSED
+	 * синк щоночі перестворює з coursesInfo, а передані синк звіряє з рядком
+	 * у coursesInfo — локальна правка розійшлася б із реєстром.
+	 */
+	private async findManualOrThrow(
+		teacherId: string,
+		upgradeId: string
+	): Promise<TeacherQualificationUpgrade> {
 		const record = await this.prisma.teacherQualificationUpgrade.findUnique(
-			{
-				where: { id: upgradeId }
-			}
+			{ where: { id: upgradeId } }
 		)
 		if (!record || record.teacherId !== teacherId) {
 			throw new NotFoundException(
 				'Запис підвищення кваліфікації не знайдено.'
 			)
 		}
+		if (record.source !== 'MANUAL') {
+			throw new ConflictException(
+				'Запис імпортовано з ЄДЕБО — змінити його можна лише в ЄДЕБО.'
+			)
+		}
+		if (record.edboPushedAt) {
+			throw new ConflictException(
+				'Запис уже передано в ЄДЕБО — змінити його можна лише в ЄДЕБО.'
+			)
+		}
+		return record
+	}
 
-		return this.prisma.teacherQualificationUpgrade.delete({
-			where: { id: upgradeId }
-		})
+	private normalizeOptional(value: string | null | undefined): string | null {
+		const trimmed = value?.trim()
+		return trimmed ? trimmed : null
 	}
 
 	/**

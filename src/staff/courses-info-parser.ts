@@ -20,6 +20,10 @@ export interface ParsedUpgrade {
 	endDate: Date
 	hours: number
 	certificateNumber: string | null
+	/** Вид документа з тексту (сертифікат, свідоцтво…), у нижньому регістрі */
+	documentType: string | null
+	/** Кредити ЄКТС, якщо вказані в тексті («1,5 кредиту (ЄКТС)») */
+	ectsCredits: number | null
 	rawText: string
 }
 
@@ -40,6 +44,21 @@ const DOC_TYPES = [
 	'посвідчення',
 	'довідка'
 ]
+
+// 1,5 кредиту / 3 кредити ЄКТС / 0.5 ECTS
+const CREDITS_RE = /(\d+(?:[.,]\d+)?)\s*(?:кредит|ЄКТС|ECTS)/i
+
+function extractCredits(text: string): number | null {
+	const m = text.match(CREDITS_RE)
+	if (!m) return null
+	const val = parseFloat(m[1].replace(',', '.'))
+	return isNaN(val) || val <= 0 ? null : val
+}
+
+function extractDocumentType(text: string): string | null {
+	const lower = text.toLowerCase()
+	return DOC_TYPES.find(d => lower.includes(d)) ?? null
+}
 
 function parseDate(str: string): Date | null {
 	const m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})$/)
@@ -152,6 +171,8 @@ function tryParseCsv(fragment: string): ParsedUpgrade | null {
 		endDate,
 		hours,
 		certificateNumber: certNumber,
+		documentType: extractDocumentType(fragment),
+		ectsCredits: extractCredits(fragment),
 		rawText: fragment
 	}
 }
@@ -202,6 +223,8 @@ function tryParseFreeText(fragment: string): ParsedUpgrade | null {
 		endDate,
 		hours,
 		certificateNumber: certNumber,
+		documentType: extractDocumentType(fragment),
+		ectsCredits: extractCredits(fragment),
 		rawText: fragment
 	}
 }

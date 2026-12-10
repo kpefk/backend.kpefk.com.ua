@@ -513,7 +513,7 @@ model TeacherQualificationUpgrade {
   /// Дата початку
   startDate DateTime @map("start_date")
 
-  /// Дата закінчення
+  /// Дата закінчення (для записів, внесених вручну, — дата видачі документа)
   endDate DateTime @map("end_date")
 
   /// Обсяг у годинах (≥ 120 год за 5 років)
@@ -521,6 +521,18 @@ model TeacherQualificationUpgrade {
 
   /// Серія та номер свідоцтва / сертифіката
   certificateNumber String? @map("certificate_number")
+
+  /// Вид документа: сертифікат, свідоцтво, посвідчення, довідка…
+  documentType String? @map("document_type")
+
+  /// Обсяг у кредитах ЄКТС (1 кредит = 30 год). Необов'язковий: у документі
+  /// може бути вказано лише години.
+  ectsCredits Decimal? @map("ects_credits") @db.Decimal(5, 2)
+
+  /// Коли ручний запис дописано в CoursesInfo картки ЄДЕБО (staff/update).
+  /// Після цього запис лише для читання: синк вирізає його рядок із
+  /// coursesInfo, щоб не створити дубль EDEBO_PARSED.
+  edboPushedAt DateTime? @map("edbo_pushed_at")
 
   /// Посилання на сертифікат/курс, додане в профілі викладача. Синк ЄДЕБО
   /// переносить його на перестворений запис (див. edbo/sync/qualification-urls.ts).

@@ -177,11 +177,17 @@ export class TeacherProfileService {
 				educationDocuments: {
 					orderBy: [{ documentDateGet: 'desc' }, { yearEnd: 'desc' }]
 				},
-				// У профілі — лише ПК, внесене в ЄДЕБО (coursesInfo); ручні записи
-				// керівництва лишаються в картці викладача, але не публікуються тут.
+				// У профілі — лише ПК, внесене в ЄДЕБО: розпарсене з coursesInfo і
+				// ручні записи, які адміністратор уже передав у ЄДЕБО. Решта ручних
+				// лишається в картці викладача, але не публікується тут.
 				qualificationUpgrades: {
-					where: { source: 'EDEBO_PARSED' },
-					orderBy: { startDate: 'desc' }
+					where: {
+						OR: [
+							{ source: 'EDEBO_PARSED' },
+							{ source: 'MANUAL', edboPushedAt: { not: null } }
+						]
+					},
+					orderBy: { endDate: 'desc' }
 				}
 			}
 		})
@@ -389,8 +395,8 @@ export class TeacherProfileService {
 	}
 
 	/**
-	 * Посилання до записів ПК з ЄДЕБО (лише EDEBO_PARSED цього викладача —
-	 * саме їх показує профіль). Дані ЄДЕБО не змінюються.
+	 * Посилання до записів ПК з ЄДЕБО (EDEBO_PARSED і передані в ЄДЕБО ручні
+	 * записи цього викладача — саме їх показує профіль). Дані ЄДЕБО не змінюються.
 	 */
 	public async updateQualificationLinks(
 		teacherId: string,
@@ -400,7 +406,14 @@ export class TeacherProfileService {
 		await this.assertCanEdit(teacherId, user)
 		const ids = dto.links.map(link => link.id)
 		const owned = await this.prisma.teacherQualificationUpgrade.count({
-			where: { id: { in: ids }, teacherId, source: 'EDEBO_PARSED' }
+			where: {
+				id: { in: ids },
+				teacherId,
+				OR: [
+					{ source: 'EDEBO_PARSED' },
+					{ source: 'MANUAL', edboPushedAt: { not: null } }
+				]
+			}
 		})
 		if (owned !== new Set(ids).size) {
 			throw new NotFoundException(

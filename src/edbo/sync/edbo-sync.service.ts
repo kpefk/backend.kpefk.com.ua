@@ -11,6 +11,10 @@ import {
 import { GroupsService } from '@/groups/groups.service'
 import { PrismaService } from '@/prisma/prisma.service'
 import { parseCoursesInfo } from '@/staff/courses-info-parser'
+import {
+	formatQualificationUpgradeLine,
+	stripCoursesInfoLines
+} from '@/staff/qualification-upgrade-format'
 
 import { buildUpgradeUrlLookup } from './qualification-urls'
 import { isSpecialtyCodeCompatible } from './specialty-code'
@@ -1090,13 +1094,31 @@ export class EdboSyncService {
 
 	/**
 	 * Замінює EDEBO_PARSED записи підвищення кваліфікації для викладача.
-	 * MANUAL-записи не чіпаємо.
+	 * MANUAL-записи не чіпаємо. Рядки, дописані в ЄДЕБО з MyKPEFK
+	 * (MANUAL + edboPushedAt), вирізаємо з тексту до парсингу — вони вже є
+	 * структурованим записом і не мають продублюватися.
 	 */
 	private async syncQualificationUpgrades(
 		teacherId: string,
 		coursesInfo: string | null
 	): Promise<void> {
-		const parsed = parseCoursesInfo(coursesInfo)
+		const pushed = await this.prisma.teacherQualificationUpgrade.findMany({
+			where: { teacherId, source: 'MANUAL', edboPushedAt: { not: null } }
+		})
+		const parsed = parseCoursesInfo(
+			stripCoursesInfoLines(
+				coursesInfo,
+				pushed.map(u =>
+					formatQualificationUpgradeLine({
+						...u,
+						ectsCredits:
+							u.ectsCredits !== null
+								? u.ectsCredits.toNumber()
+								: null
+					})
+				)
+			)
+		)
 
 		// Посилання з профілю мають пережити перестворення записів.
 		const urlOf = buildUpgradeUrlLookup(
@@ -1133,6 +1155,8 @@ export class EdboSyncService {
 				endDate: p.endDate,
 				hours: p.hours,
 				certificateNumber: p.certificateNumber,
+				documentType: p.documentType,
+				ectsCredits: p.ectsCredits,
 				url: urlOf(p)
 			}))
 		})
