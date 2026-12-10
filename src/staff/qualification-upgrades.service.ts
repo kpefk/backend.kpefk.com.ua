@@ -66,7 +66,7 @@ export class QualificationUpgradesService {
 				startDate: issueDate,
 				endDate: issueDate,
 				hours: dto.hours,
-				ectsCredits: dto.ectsCredits ?? null
+				ectsCredits: dto.ectsCredits
 			}
 		})
 

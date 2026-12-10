@@ -49,12 +49,11 @@ export class CreateQualificationUpgradeDto {
 	@Max(10000)
 	hours!: number
 
-	/** Кредити ЄКТС (1 кредит = 30 год); необов'язково */
-	@IsOptional()
+	/** Кредити ЄКТС (1 кредит = 30 год) */
 	@IsNumber({ maxDecimalPlaces: 2 })
 	@Min(0.01)
 	@Max(999)
-	ectsCredits?: number | null
+	ectsCredits!: number
 }
 
 export class UpdateQualificationUpgradeDto extends PartialType(
