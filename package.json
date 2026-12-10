@@ -1,7 +1,7 @@
 {
   "name": "mykpefk-server",
   "version": "1.0.0",
-  "description": "Enterprise management system for KPEFK LNTU educational processes.",
+  "description": "MyKPEFK backend: NestJS + Prisma API for KPEFK LNTU — admissions, contingent, curricula, teacher load, schedule, e-journal, diplomas, notifications and mobile API, with nightly EDBO sync.",
   "author": "Tymchenko Serhii <s.tymchenko@kpefk.com.ua>",
   "private": true,
   "license": "AGPL-3.0-only",
