@@ -26,7 +26,7 @@ See the GNU Affero General Public License for more details.
 
 **MyKPEFK** is the server-side of the information system for Kovel Industrial and Economic Vocational College of Lutsk NTU (KPEFK LNTU). It covers the full academic cycle: admissions, contingent management, curriculum planning, teacher load, timetabling, the electronic attendance and grade journal, and diploma issuance — plus integration with the EDBO national education registry (ЄДЕБО). Student and teacher records are synchronized from EDBO on a daily schedule and can also be triggered manually via the API.
 
-The API surface is roughly **330 routes**, registered by 26 feature modules.
+The API surface is roughly **400 routes**, registered by 26 feature modules.
 Every route requires authentication by default; see
 [Security model](#security-model).
 
@@ -36,7 +36,9 @@ Every route requires authentication by default; see
 
 ### Identity and access
 
-- **Authentication** — session-based auth, Google OAuth 2.0, two-factor authentication (2FA: TOTP + email), password recovery
+- **Authentication** — session-based auth, Google OAuth 2.0 (web redirect flow and native mobile ID-token sign-in), two-factor authentication (2FA: TOTP + email, also enforced after Google sign-in), password recovery; deactivated accounts are rejected by `AuthGuard` on every request
+- **Bot protection** — reCAPTCHA v3 on the web forms; Firebase App Check token as the mobile-app alternative
+- **First-run setup** — the first administrator is created from the client via `/setup`, see [First run](#first-run-initial-setup)
 - **Role-based access control** — seven roles from `STUDENT` to `ADMINISTRATOR`; routes are closed by default
 - **Rate limiting** — global limit on every route, stricter limits on login, password recovery, EDBO sync and uploads
 
@@ -44,11 +46,12 @@ Every route requires authentication by default; see
 
 - **Students** — full profile synchronized from EDBO, document fields (RNOKPP, passport, student ticket), corporate email
 - **Teachers (Staff)** — profile from EDBO, position, faculty, department, rate (up to 1.5), qualification upgrades and attestation tracking
+- **Public teacher profiles** — SEO-friendly page per teacher (transliterated slug), photo, contacts, education documents pulled from EDBO, sitemap feed for the portal
 - **Academic groups** — derived from student data during EDBO sync; curator assignment managed locally
 - **Group history** — tracks why and when a student moved between groups
 - **Group leader (curator) workspace** — group roster, parent contact records, audit log, export
 - **Subgroups** — splitting a group for practical/lab sessions
-- **Admissions** — annual EDBO snapshots of offers and applications, reports, PII purge on archival
+- **Admissions** — annual EDBO snapshots of offers and applications, reports, PII purge on archival; read-only integration endpoint for the desktop «CRM Вступ.Офіс» (VSTUP), protected by an API key
 
 ### Academic planning
 
@@ -56,7 +59,7 @@ Every route requires authentication by default; see
 - **Curriculum import** — parsing curricula from `.xls` workbooks with preview before commit
 - **Working curricula** — operational layer for specific academic year, with approval workflow (pedagogical council + trade union)
 - **Individual plans** — per-student individual study plans
-- **Teacher load** — subject/lesson assignment generation from working curricula, order confirmation workflow, per-teacher load summary with 720×rate hour limit validation
+- **Teacher load** — subject/lesson assignment generation from working curricula, tariff `.xlsx` import (who teaches which discipline/group) with preview, diploma supervision, order confirmation workflow, per-teacher load summary with 720×rate hour limit validation
 - **Electives** — elective block seasons, offerings catalog, student selection (voluntary + assigned), admin management with auto-assign, group stats, enrollment lists, annual campaigns with progress tracking
 - **Schedule** — timetable generation and management for the schedule dispatcher
 
@@ -73,7 +76,8 @@ Every route requires authentication by default; see
 ### Integrations and operations
 
 - **EDBO synchronization** — incremental daily cron sync + manual trigger endpoints (admin only); students, staff, study programs, university info
-- **Google Workspace / Drive / Classroom** — corporate email provisioning, file storage via service account
+- **Google Workspace / Drive** — corporate email provisioning, file storage via service account
+- **Google Classroom** — course creation and sync from working curricula, archiving, import of coursework grades into the electronic journal (preview before commit)
 - **Email** — SMTP delivery for 2FA codes, password reset, account verification (React Email templates)
 - **Notifications** — in-app feed + FCM push (schedule changes, journal reminders, attendance risk, new surveys, security); see [Mobile API & notifications](#mobile-api--notifications)
 - **Health checks** — `GET /health` (liveness) and `GET /health/ready` (PostgreSQL + Redis readiness)
@@ -92,12 +96,13 @@ Every route requires authentication by default; see
 | [PostgreSQL](https://www.postgresql.org/) | 17 | Primary database |
 | [Redis](https://redis.io/) | 7 | Session store |
 | [connect-redis](https://github.com/tj/connect-redis) | ^9 | Redis session store adapter |
-| [ioredis](https://github.com/redis/ioredis) | ^5 | Redis client |
+| [redis](https://github.com/redis/node-redis) | ^5 | Redis client |
 | [express-session](https://github.com/expressjs/session) | ^1.19 | Session middleware |
 | [cookie-parser](https://github.com/expressjs/cookie-parser) | ^1.4 | Cookie parsing |
 | [Bun](https://bun.sh/) | >=1.3.10 | Package manager / runtime |
 | [TypeScript](https://www.typescriptlang.org/) | 6 | Language |
 | [@nestjs/schedule](https://docs.nestjs.com/techniques/task-scheduling) | ^12 | Cron jobs |
+| [@nestjs/event-emitter](https://docs.nestjs.com/techniques/events) | ^12 | Domain events → notifications |
 | [@nestjs/throttler](https://docs.nestjs.com/security/rate-limiting) | ^6.5 | Rate limiting (global guard) |
 | [@nestjs/terminus](https://docs.nestjs.com/recipes/terminus) | ^12 | Health checks at `/health` |
 | [helmet](https://helmetjs.github.io/) | ^8.2 | Security headers |
@@ -107,15 +112,17 @@ Every route requires authentication by default; see
 | [argon2](https://github.com/ranisalt/node-argon2) | ^0.44 | Password hashing |
 | [class-validator](https://github.com/typestack/class-validator) | ^0.15 | DTO validation |
 | [class-transformer](https://github.com/typestack/class-transformer) | ^0.5 | DTO transformation |
-| [multer](https://www.npmjs.com/package/multer) | ^2.2 | File uploads (size-limited) |
+| [multer](https://www.npmjs.com/package/multer) | ^2.5 | File uploads (size-limited) |
 | [React Email](https://react.email/) | ^1 | Email templates |
-| [googleapis](https://www.npmjs.com/package/googleapis) | ^171 | Google Workspace / Drive / OAuth |
+| [googleapis](https://www.npmjs.com/package/googleapis) | ^171 | Google Workspace / Drive / Classroom / OAuth |
+| [google-auth-library](https://www.npmjs.com/package/google-auth-library) | ^11 | Verifying Google ID tokens (mobile sign-in) |
+| [firebase-admin](https://www.npmjs.com/package/firebase-admin) | ^14 | FCM push notifications |
 | [otplib](https://www.npmjs.com/package/otplib) | ^12 | TOTP 2FA |
 | [qrcode](https://www.npmjs.com/package/qrcode) | ^1.5 | QR code generation for TOTP |
 | [@nestlab/google-recaptcha](https://www.npmjs.com/package/@nestlab/google-recaptcha) | ^3.11 | reCAPTCHA validation |
 | [docx](https://www.npmjs.com/package/docx) / [docxtemplater](https://docxtemplater.com/) | ^9.7 / ^3.69 | Grade sheets, diploma generation |
-| [xlsx](https://www.npmjs.com/package/xlsx) | ^0.18 | Curriculum `.xls` import |
-| [fast-xml-parser](https://www.npmjs.com/package/fast-xml-parser) | ^5.9 | EDBO ODM XML parsing |
+| [xlsx](https://docs.sheetjs.com/) | 0.20.3 (vendored in `vendor/`) | Curriculum `.xls` and tariff `.xlsx` import |
+| [fast-xml-parser](https://www.npmjs.com/package/fast-xml-parser) | ^5.12 | EDBO ODM XML parsing |
 | [Jest](https://jestjs.io/) | ^30 | Unit tests (ESM runtime) |
 
 ---
@@ -124,7 +131,8 @@ Every route requires authentication by default; see
 
 ```
 src/
-├── auth/                   # Session auth, Google OAuth, 2FA, password recovery
+├── auth/                   # Session auth, Google OAuth (web + mobile), 2FA, password recovery
+│   ├── app-check/          # Firebase App Check verifier (mobile alternative to reCAPTCHA)
 │   ├── guards/             # AuthGuard, RolesGuard, AuthProviderGuard
 │   ├── decorators/         # @Authorization(), @Roles(), @Authorized(), @Public()
 │   ├── password-recovery/
@@ -134,6 +142,7 @@ src/
 ├── admin/                  # Admin user management, dashboard statistics
 ├── student/                # Student-specific endpoints, corporate email provisioning
 ├── staff/                  # Teachers, qualification upgrades, attestations
+│   └── profile/            # Public teacher profile, photo, EDBO education, sitemap
 ├── groups/                 # Groups, curator assignment, transfer history
 ├── group-leader/           # Curator workspace: roster, parent info, audit log
 ├── subgroups/              # Group splitting for practical/lab sessions
@@ -148,10 +157,11 @@ src/
 │   ├── individual-plans/   # Per-student individual study plans
 │   ├── import/             # Curriculum import from .xls workbooks
 │   └── teacher-load/       # Subject/lesson assignment generation, confirmation
+│       └── import/         # Tariff .xlsx import (preview + commit)
 ├── electives/              # Elective catalog, selection, campaigns
 │   ├── electives.controller.ts        # Season/offering/selection management
 │   └── elective-seasons.controller.ts # Campaigns, group confirmation, student blocks
-├── schedule/               # Timetable generation and management
+├── schedule/               # Timetable generation, substitutions, /schedule/me
 ├── attendance/             # Electronic journal: lesson sessions, attendance records
 ├── grades/                 # 12-point grading, grade sheets (відомості) as DOCX
 ├── rating/                 # Student rating calculation and reports
@@ -160,6 +170,11 @@ src/
 ├── academic-mobility/      # Academic mobility records
 ├── diploma/                # EDBO XML import, diploma + supplement generation
 ├── admissions/             # Admission campaign snapshots and reports
+│   └── integration/        # Read-only API for «CRM Вступ.Офіс» (API key)
+├── google-classroom/       # Classroom courses, sync, grade import into the journal
+├── notifications/          # In-app feed, FCM push, preferences, reminder crons
+├── app-version/            # /app/version — mobile app forced-update check
+├── setup/                  # First administrator on an empty database
 ├── health/                 # /health (liveness), /health/ready (PostgreSQL + Redis)
 ├── edbo/
 │   ├── core/               # EdboService: HTTP client, OAuth token management
@@ -185,9 +200,9 @@ src/
 
 ```
 prisma/
-├── schema.prisma           # Single source of truth for the database schema (68 models)
+├── schema.prisma           # Single source of truth for the database schema (85 models)
 └── migrations/             # Prisma migration files
-.github/workflows/ci.yml    # CI: typecheck, lint, test, build
+.github/workflows/ci.yml    # CI: typecheck, lint, test, build, migrations, docker
 prisma.config.ts            # Prisma config (schema path, migrations path, datasource)
 docker-compose.yml          # Starts PostgreSQL (port 5433) and Redis (port 6379)
 .env.example                # All required environment variables with descriptions
@@ -229,10 +244,23 @@ fails closed (401) instead of silently exposing an endpoint.
 `UseGuards(RolesGuard)` is **not** enforced — always go through
 `@Authorization()`.
 
-The public allowlist is intentionally small: login, register, logout, the two
-password-recovery routes, the OAuth connect/callback pair, the email-change
-confirmation link, `/health`, and the two Google Drive proxy routes that serve
-classroom photos and passport PDFs to `<img>`/`<embed>` without credentials.
+The public allowlist is intentionally small:
+
+- login, register, logout, the two password-recovery routes, the email-change
+  confirmation link;
+- Google sign-in: the OAuth connect/callback pair, `POST /auth/oauth/two-factor`
+  (finishes a Google sign-in for an account with 2FA, only in the session the
+  callback just started) and `POST /auth/oauth/google/mobile`;
+- first-run setup: `GET /setup/status`, `POST /setup/administrator` (closed by
+  state as soon as one user exists);
+- `/health`, `/health/ready`, `GET /app/version`;
+- public teacher profiles: `GET /staff/:idOrSlug/profile`,
+  `GET /staff/profiles/sitemap`, and the teacher photo proxy;
+- the two Google Drive proxy routes that serve classroom photos and passport
+  PDFs to `<img>`/`<embed>` without credentials;
+- `GET /admissions/integration/applications` — no session, but guarded by
+  `IntegrationKeyGuard` (`VSTUP_INTEGRATION_KEY`); without the key in env the
+  route answers 404.
 
 ### Rate limiting
 
@@ -245,7 +273,12 @@ before any database lookup.
 | Login, register, password recovery, email-change request | 5 / min |
 | EDBO sync (`/edbo/sync/*`) | 5 / min |
 | Email-change confirmation link | 10 / min |
-| File uploads (6 endpoints) | 20 / min |
+| File uploads (curriculum and tariff import, diplomas, classroom media) | 20 / min |
+| Google sign-in (mobile, 2FA completion) | 5 / min |
+| Teacher photo upload / EDBO education refresh | 10 / 5 per min |
+| Public teacher profile / teacher photo proxy / sitemap | 300 / 120 / 30 per min |
+| VSTUP integration | 30 / min |
+| `/setup/status` / `/setup/administrator` | 20 / 5 per min |
 | Classroom photo proxy | 120 / min |
 | Classroom passport proxy | 60 / min |
 | `/health`, `/health/ready` | not throttled (`@SkipThrottle`) |
@@ -268,7 +301,11 @@ effective limit is halved.
   `cross-origin`: the frontend lives on another origin and loads classroom media
   directly.
 - **Swagger** is exposed in development only.
-- **reCAPTCHA** guards login, register and password recovery.
+- **reCAPTCHA** guards login, register and password recovery. The mobile app
+  sends a Firebase App Check token instead (`src/auth/app-check/`); a missing or
+  invalid token falls back to the normal reCAPTCHA check, so forging the header
+  gains nothing. Without `FIREBASE_PROJECT_NUMBER` / `FIREBASE_APP_CHECK_APP_IDS`
+  App Check is off.
 
 ---
 
@@ -301,7 +338,7 @@ effective limit is halved.
 | `ParentInfo` / `AuditLog` | Curator-maintained parent contacts and change trail |
 | `SyncState` | Key-value cursors for incremental EDBO sync |
 
-> The schema currently defines **68 models**; the table lists the load-bearing
+> The schema currently defines **85 models**; the table lists the load-bearing
 > ones. [`prisma/schema.prisma`](prisma/schema.prisma) is the source of truth.
 
 ---
@@ -519,6 +556,15 @@ Key variables:
 | `EDBO_USER_LOGIN` / `EDBO_USER_PASSWORD` | EDBO account credentials |
 | `MAIL_HOST` / `MAIL_PASSWORD` | SMTP configuration |
 | `GOOGLE_RECAPTCHA_SECRET_KEY` | Google reCAPTCHA v3 secret |
+| `GOOGLE_MOBILE_CLIENT_IDS` | Extra OAuth client IDs (Android/iOS) accepted as ID-token audience for mobile sign-in |
+| `GOOGLE_WORKSPACE_ADMIN` | Workspace admin impersonated for corporate account provisioning |
+| `GOOGLE_CLASSROOM_OWNER` | Account that owns the Google Classroom courses created by the system |
+| `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY` | FCM push (all or none; none → push off) |
+| `FIREBASE_PROJECT_NUMBER` / `FIREBASE_APP_CHECK_APP_IDS` | Firebase App Check for the mobile app (empty → off) |
+| `MOBILE_MIN_VERSION_*` / `MOBILE_LATEST_VERSION_*` | Versions returned by `GET /app/version` (iOS / Android) |
+| `VSTUP_INTEGRATION_KEY` | Optional. API key for `/admissions/integration`; empty → the route is 404 |
+| `TRUST_PROXY` / `SESSION_SECURE` | Reverse-proxy hops and secure cookies (production requires both) |
+| `LOG_LEVEL` | Minimum log level (JSON logs in test/production) |
 | `AUTH_SECRET` | Optional. Key for encrypting TOTP secrets; falls back to `SESSION_SECRET` |
 | `DATABASE_POOL_MAX` | Optional. Max DB connections per instance (default `10`) |
 
@@ -606,12 +652,13 @@ bunx prisma studio
 |-----------|-------------|-------------|
 | Auth | `/auth/` | Login, register, logout, profile |
 | 2FA | `/auth/2fa/` | TOTP setup/verify/disable, email 2FA |
-| OAuth | `/auth/oauth/` | Google connect and callback |
+| OAuth | `/auth/oauth/` | Google connect and callback, 2FA completion, mobile ID-token sign-in |
 | Password recovery | `/auth/password-recovery/` | Reset request, new password |
+| Setup | `/setup/` | First administrator on an empty database (public) |
 | Users | `/users/` | Profile, password and email change |
 | Admin | `/admin/` | User management, dashboard statistics |
 | Students | `/students/` | Student list, details, corporate email |
-| Staff | `/staff/` | Teachers, qualification upgrades, attestations |
+| Staff | `/staff/` | Teachers, qualification upgrades, attestations, public profiles |
 | Attestations | `/attestations/` | Attestation tracker |
 | Groups | `/groups/` | Groups, curator assignment |
 | Group leader | `/group-leader/` | Curator roster, parent info, export |
@@ -625,9 +672,9 @@ bunx prisma studio
 | Working Curricula | `/working-curricula/`, `/working-component-terms/` | Operational plans for an academic year |
 | Group Curriculum Assignments | `/group-curriculum-assignments/` | Group ↔ curriculum binding |
 | Individual plans | `/individual-plans/` | Per-student study plans |
-| Teacher Load | `/teacher-load/` | Load summaries, assignments, confirmation |
+| Teacher Load | `/teacher-load/`, `/teacher-load/import/` | Load summaries, assignments, confirmation, tariff import |
 | Electives | `/electives/` | Catalog, selections, campaigns |
-| Schedule | `/schedule/` | Timetable generation and management |
+| Schedule | `/schedule/` | Timetable generation and management, substitutions, `/schedule/me` |
 | Attendance | `/attendance/` | Lesson sessions, attendance, summary |
 | Grades | `/grades/` | Grades and grade sheets (відомості) |
 | Rating | `/rating/` | Student rating |
@@ -635,7 +682,8 @@ bunx prisma studio
 | Credit recognition | `/credit-recognitions/` | Recognition of earned credits |
 | Academic mobility | `/academic-mobility/` | Mobility records |
 | Diplomas | `/diplomas/`, `/diploma-templates/` | Import, generation, templates |
-| Admissions | `/admissions/` | Admission campaign reports and sync |
+| Admissions | `/admissions/`, `/admissions/integration/` | Admission campaign reports and sync; VSTUP read-only integration (API key) |
+| Google Classroom | `/google-classroom/` | Courses, sync, grade import into the journal |
 | EDBO Sync | `/edbo/sync/` | Manual sync triggers |
 | University | `/university/` | Institution info from EDBO |
 | Entrance | `/entrance/` | EDBO admission campaign API (admin only) |
@@ -656,7 +704,7 @@ client (the app keeps the cookie jar).
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /app/version` (public) | `{ minSupported: { ios, android }, latest: { ios, android } }` from `MOBILE_MIN_VERSION_*` / `MOBILE_LATEST_VERSION_*` (empty → `1.0.0`) |
-| `POST /auth/oauth/google/mobile` (public) | `{ idToken }` from native Google Sign-In → same session as web OAuth. Audience: `GOOGLE_CLIENT_ID` + `GOOGLE_MOBILE_CLIENT_IDS`. Refusals — `401 { error: account_not_found \| account_inactive \| two_factor_required \| oauth_failed }` |
+| `POST /auth/oauth/google/mobile` (public) | `{ idToken, code? }` from native Google Sign-In → same session as web OAuth. Audience: `GOOGLE_CLIENT_ID` + `GOOGLE_MOBILE_CLIENT_IDS`. Refusals — `401 { error: account_not_found \| account_inactive \| two_factor_required \| oauth_failed }`. For an account with 2FA, a request without `code` gets `two_factor_required` with `method: EMAIL \| TOTP`; repeat with the same `idToken` and the code |
 | `GET /schedule/me?from=&to=` | Resolved lessons per date (≤ 31 days): published schedules, week parity, Saturdays, subgroup, substitutions (`status: SCHEDULED \| CANCELLED \| MOVED`, `change: { type, before, after, reason }`), bell times |
 | `POST /notifications/devices` / `DELETE /notifications/devices/:token` | Register / remove FCM token (re-assigned to the current user if it belonged to another) |
 | `GET /notifications?cursor=&limit=&category=` | Feed, newest first, `{ items, nextCursor, unreadCount }`; `GET /notifications/unread-count` |
