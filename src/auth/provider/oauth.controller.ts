@@ -1,25 +1,51 @@
 import {
+	Body,
 	Controller,
 	Get,
+	HttpCode,
+	HttpStatus,
 	Param,
+	Post,
 	Query,
 	Req,
 	Res,
 	UseGuards
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
+import {
+	ApiOperation,
+	ApiParam,
+	ApiProperty,
+	ApiResponse,
+	ApiTags
+} from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator'
 import type { Request, Response } from 'express'
 
+import { UserEntity } from '@/user/entities/user.entity'
 import { UserService } from '@/user/user.service'
 
 import { Public } from '../decorators/public.decorator'
 import { AuthProviderGuard } from '../guards/provider.guard'
 import { regenerateSession } from '../session.util'
+import { SecondFactorService } from '../two-factor-auth/second-factor.service'
 
 import { oauthLoginRefusal } from './oauth-login.util'
 import { createOAuthState, isValidOAuthState } from './oauth-state.util'
+import { OAuthTwoFactorService } from './oauth-two-factor.service'
 import { ProviderService } from './provider.service'
+
+export class OAuthTwoFactorDto {
+	@ApiProperty({
+		description: 'Код з пошти або Authenticator',
+		example: '123456'
+	})
+	@IsString()
+	@IsNotEmpty({ message: 'Введіть код підтвердження.' })
+	@MaxLength(16)
+	code!: string
+}
 
 @ApiTags('OAuth')
 @Controller('auth/oauth')
@@ -31,7 +57,9 @@ export class OAuthController {
 	public constructor(
 		private readonly providerService: ProviderService,
 		private readonly userService: UserService,
-		private readonly configService: ConfigService
+		private readonly configService: ConfigService,
+		private readonly secondFactor: SecondFactorService,
+		private readonly oauthTwoFactor: OAuthTwoFactorService
 	) {}
 
 	/**
@@ -103,11 +131,21 @@ export class OAuthController {
 				.catch(() => null)
 
 			// Правила спільні з мобільним входом (POST /auth/oauth/google/mobile):
-			// акаунт має існувати, бути активним і без 2FA.
+			// акаунт має існувати і бути активним.
 			const refusal = oauthLoginRefusal(user)
 			if (refusal || !user) {
 				return res.redirect(
 					`${frontendUrl}/sign-in?error=${refusal ?? 'account_not_found'}`
+				)
+			}
+
+			// Google — лише перший фактор: для акаунта з 2FA сесію видає
+			// POST /auth/oauth/two-factor після вірного коду.
+			const method = this.secondFactor.methodFor(user)
+			if (method) {
+				await this.oauthTwoFactor.start(req, user, method)
+				return res.redirect(
+					`${frontendUrl}/sign-in?two_factor=${method.toLowerCase()}`
 				)
 			}
 
@@ -118,5 +156,26 @@ export class OAuthController {
 		} catch {
 			res.redirect(`${frontendUrl}/sign-in?error=oauth_failed`)
 		}
+	}
+
+	/**
+	 * Завершує вхід через Google для акаунта з 2FA кодом другого фактора.
+	 * Працює лише в тій сесії, де щойно пройшов callback.
+	 */
+	@ApiOperation({ summary: 'Підтвердити вхід через Google кодом 2FA' })
+	@ApiResponse({ status: 200, type: UserEntity })
+	@ApiResponse({
+		status: 401,
+		description:
+			'Хибний код або незавершений вхід прострочено (error: oauth_session_expired)'
+	})
+	@Throttle({ default: { limit: 5, ttl: 60000 } })
+	@HttpCode(HttpStatus.OK)
+	@Post('two-factor')
+	public completeTwoFactor(
+		@Req() req: Request,
+		@Body() dto: OAuthTwoFactorDto
+	): Promise<{ user: UserEntity }> {
+		return this.oauthTwoFactor.complete(req, dto.code.trim())
 	}
 }

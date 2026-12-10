@@ -9,11 +9,12 @@ import {
 import {
 	ApiOperation,
 	ApiProperty,
+	ApiPropertyOptional,
 	ApiResponse,
 	ApiTags
 } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { IsJWT, MaxLength } from 'class-validator'
+import { IsJWT, IsOptional, IsString, MaxLength } from 'class-validator'
 import type { Request } from 'express'
 
 import { UserEntity } from '@/user/entities/user.entity'
@@ -27,6 +28,16 @@ export class GoogleMobileSignInDto {
 	@IsJWT()
 	@MaxLength(8192)
 	idToken!: string
+
+	@ApiPropertyOptional({
+		description:
+			'Код 2FA (пошта або Authenticator) — після відповіді two_factor_required',
+		example: '123456'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(16)
+	code?: string
 }
 
 @ApiTags('OAuth')
@@ -44,9 +55,10 @@ export class MobileOAuthController {
 	@ApiOperation({
 		summary: 'Вхід через Google (мобільний застосунок, ID token)',
 		description:
-			'Правила як у веб-OAuth: акаунт має існувати, бути активним і без 2FA. ' +
+			'Правила як у веб-OAuth: акаунт має існувати і бути активним. ' +
 			'Відмова — 401 з полем error: account_not_found | account_inactive | ' +
-			'two_factor_required | oauth_failed.'
+			'oauth_failed. Для акаунта з 2FA без code — 401 two_factor_required ' +
+			'з полем method (EMAIL | TOTP); повторіть запит із тим самим idToken і code.'
 	})
 	@ApiResponse({ status: 200, type: UserEntity })
 	@ApiResponse({ status: 401, description: 'Відмова (див. error)' })
@@ -58,6 +70,6 @@ export class MobileOAuthController {
 		@Req() req: Request,
 		@Body() dto: GoogleMobileSignInDto
 	): Promise<{ user: UserEntity }> {
-		return this.googleMobile.signIn(req, dto.idToken)
+		return this.googleMobile.signIn(req, dto.idToken, dto.code?.trim())
 	}
 }

@@ -12,15 +12,17 @@ import { UserEntity } from '@/user/entities/user.entity'
 import { UserService } from '@/user/user.service'
 
 import { regenerateSession } from '../session.util'
+import { SecondFactorService } from '../two-factor-auth/second-factor.service'
 
 import { type OAuthLoginError, oauthLoginRefusal } from './oauth-login.util'
 
-const REFUSAL_MESSAGES: Record<OAuthLoginError, string> = {
+const REFUSAL_MESSAGES: Record<
+	Exclude<OAuthLoginError, 'two_factor_required'>,
+	string
+> = {
 	account_not_found:
 		'Акаунт з цією поштою не знайдено. Зареєструйтесь через форму реєстрації.',
-	account_inactive: 'Ваш акаунт деактивовано. Зверніться до адміністратора.',
-	two_factor_required:
-		'Для акаунта увімкнено двофакторну автентифікацію — увійдіть за паролем і кодом.'
+	account_inactive: 'Ваш акаунт деактивовано. Зверніться до адміністратора.'
 }
 
 /**
@@ -33,6 +35,10 @@ const REFUSAL_MESSAGES: Record<OAuthLoginError, string> = {
  * передає як serverClientId) і мобільні клієнти з `GOOGLE_MOBILE_CLIENT_IDS`.
  * Далі — ті самі правила, що й у веб-callback (`oauthLoginRefusal`), і та
  * сама сесія (`regenerateSession`).
+ *
+ * Акаунт з 2FA: запит без `code` → 401 `two_factor_required` з полем
+ * `method` (EMAIL — код уже надіслано на пошту); клієнт повторює запит із
+ * тим самим ID-токеном і `code`.
  */
 @Injectable()
 export class GoogleMobileAuthService {
@@ -42,7 +48,8 @@ export class GoogleMobileAuthService {
 
 	public constructor(
 		config: ConfigService,
-		private readonly userService: UserService
+		private readonly userService: UserService,
+		private readonly secondFactor: SecondFactorService
 	) {
 		this.audiences = [
 			config.getOrThrow<string>('GOOGLE_CLIENT_ID'),
@@ -55,7 +62,8 @@ export class GoogleMobileAuthService {
 
 	public async signIn(
 		req: Request,
-		idToken: string
+		idToken: string,
+		code?: string
 	): Promise<{ user: UserEntity }> {
 		const email = await this.verifiedEmail(idToken)
 
@@ -68,6 +76,19 @@ export class GoogleMobileAuthService {
 				error: code,
 				message: REFUSAL_MESSAGES[code]
 			})
+		}
+
+		const method = this.secondFactor.methodFor(user)
+		if (method) {
+			if (!code) {
+				throw new UnauthorizedException({
+					statusCode: 401,
+					error: 'two_factor_required',
+					method,
+					message: await this.secondFactor.challenge(user, method)
+				})
+			}
+			await this.secondFactor.verify(user, method, code)
 		}
 
 		try {

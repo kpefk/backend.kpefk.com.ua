@@ -12,5 +12,16 @@ declare module 'express-session' {
 		 * на callback (захист від login CSRF).
 		 */
 		oauthState?: string
+		/**
+		 * Вхід через Google, що чекає на другий фактор (акаунт з 2FA).
+		 * Сесію (`userId`) видає лише POST /auth/oauth/two-factor з вірним кодом.
+		 */
+		pendingOAuthLogin?: {
+			userId: string
+			method: 'EMAIL' | 'TOTP'
+			/** Unix ms; після нього треба пройти вхід через Google заново. */
+			expiresAt: number
+			failedAttempts: number
+		}
 	}
 }

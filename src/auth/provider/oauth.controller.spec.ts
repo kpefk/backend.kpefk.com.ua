@@ -3,7 +3,10 @@ import type { Request, Response } from 'express'
 
 import type { UserService } from '@/user/user.service'
 
+import { SecondFactorService } from '../two-factor-auth/second-factor.service'
+
 import { isValidOAuthState } from './oauth-state.util'
+import type { OAuthTwoFactorService } from './oauth-two-factor.service'
 import { OAuthController } from './oauth.controller'
 import type { ProviderService } from './provider.service'
 
@@ -40,13 +43,20 @@ describe('OAuthController', () => {
 	const findUserByCode = jest.fn()
 	const findByEmail = jest.fn()
 	const markLoggedIn = jest.fn()
+	const startTwoFactor = jest.fn()
 
 	const controller = new OAuthController(
 		{
 			findByService: () => ({ getAuthUrl, findUserByCode })
 		} as unknown as ProviderService,
 		{ findByEmail, markLoggedIn } as unknown as UserService,
-		{ getOrThrow: () => FRONTEND } as unknown as ConfigService
+		{ getOrThrow: () => FRONTEND } as unknown as ConfigService,
+		// methodFor — чиста логіка, залежності не потрібні.
+		new SecondFactorService(
+			{} as ConstructorParameters<typeof SecondFactorService>[0],
+			{} as ConstructorParameters<typeof SecondFactorService>[1]
+		),
+		{ start: startTwoFactor } as unknown as OAuthTwoFactorService
 	)
 
 	beforeEach(() => jest.clearAllMocks())
@@ -127,12 +137,12 @@ describe('OAuthController', () => {
 		})
 
 		it.each([
-			['EMAIL', false],
-			['TOTP', false],
-			['NONE', true]
+			['EMAIL', false, 'email'],
+			['TOTP', false, 'totp'],
+			['NONE', true, 'email']
 		])(
-			'не видає сесію для акаунта з 2FA (method=%s, legacyFlag=%s)',
-			async (twoFactorMethod, isTwoFactorEnabled) => {
+			'для акаунта з 2FA (method=%s, legacyFlag=%s) не видає сесію, а запитує код',
+			async (twoFactorMethod, isTwoFactorEnabled, expectedParam) => {
 				findByEmail.mockResolvedValue({
 					...activeUser,
 					twoFactorMethod,
@@ -150,8 +160,14 @@ describe('OAuthController', () => {
 				)
 
 				expect(session.userId).toBeUndefined()
+				expect(markLoggedIn).not.toHaveBeenCalled()
+				expect(startTwoFactor).toHaveBeenCalledWith(
+					req,
+					expect.objectContaining({ id: 'u1' }),
+					expectedParam.toUpperCase()
+				)
 				expect(redirect).toHaveBeenCalledWith(
-					`${FRONTEND}/sign-in?error=two_factor_required`
+					`${FRONTEND}/sign-in?two_factor=${expectedParam}`
 				)
 			}
 		)
