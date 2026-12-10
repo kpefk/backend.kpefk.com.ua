@@ -22,6 +22,7 @@ export const STUDENT_LIST_SELECT = {
 	qualificationGroupName: true,
 	educationFormId: true,
 	educationFormName: true,
+	personEducationPaymentTypeName: true,
 	isDualForm: true,
 	isSecondHigher: true,
 	isShortTerm: true,

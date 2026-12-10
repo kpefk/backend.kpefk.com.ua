@@ -41,8 +41,15 @@ export class StudentDataEntity {
 	courseName!: string | null
 
 	@ApiProperty({
-		description: 'Джерело фінансування',
-		example: 'Державне замовлення',
+		description: 'Джерело фінансування (з ЄДЕБО)',
+		example: 'Кошти державного бюджету',
+		nullable: true
+	})
+	@Expose()
+	personEducationPaymentTypeName!: string | null
+
+	@ApiProperty({
+		description: 'Категорія переведення на бюджет',
 		nullable: true
 	})
 	@Expose()

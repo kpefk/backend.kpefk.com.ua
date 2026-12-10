@@ -150,6 +150,7 @@ export class UserService {
 						birthday: true,
 						groupName: true,
 						educationFormName: true,
+						personEducationPaymentTypeName: true,
 						courseName: true,
 						budgetTransferCategoryName: true,
 						qualificationGroupName: true,
