@@ -66,11 +66,19 @@ export class TeacherLoadController {
 		summary: 'Моє педагогічне навантаження (для викладача)',
 		description:
 			'Повертає агреговане навантаження поточного користувача-викладача ' +
-			'(резолвиться за сесією). Доступно викладачам і керівництву.'
+			'(резолвиться за сесією). Доступно викладачам і будь-якій ролі, ' +
+			'що може мати картку викладача; без картки — порожня відповідь.'
 	})
 	@ApiQuery({ name: 'academicYear', required: false, example: '2024-2025' })
 	@ApiResponse({ status: 200, description: 'MyTeacherLoadDto' })
-	@Authorization(UserRole.TEACHER, ...MANAGER_ROLES)
+	// Завідувач і диспетчер теж можуть викладати: доступ визначає картка
+	// викладача (Teacher.userId), а не роль.
+	@Authorization(
+		UserRole.TEACHER,
+		UserRole.HEAD_OF_DEPARTMENT,
+		UserRole.SCHEDULE_DISPATCHER,
+		...MANAGER_ROLES
+	)
 	@Get('my')
 	@HttpCode(HttpStatus.OK)
 	public getMy(
