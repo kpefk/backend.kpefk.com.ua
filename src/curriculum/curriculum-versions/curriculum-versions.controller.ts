@@ -35,6 +35,7 @@ import { CreateTimeBudgetEntryDto } from './dto/create-time-budget-entry.dto'
 import { PublishCurriculumVersionDto } from './dto/publish-curriculum-version.dto'
 import { UpdateComponentTermDto } from './dto/update-component-term.dto'
 import { UpdateComponentDto } from './dto/update-component.dto'
+import { UpdateElectiveBlockDto } from './dto/update-elective-block.dto'
 import { UpdateSectionDto } from './dto/update-section.dto'
 
 const WRITE_ROLES = [
@@ -227,6 +228,21 @@ export class CurriculumVersionsController {
 		@Body() dto: CreateElectiveBlockDto
 	) {
 		return this.versionsService.createElectiveBlock(sectionId, dto)
+	}
+
+	@ApiOperation({
+		summary:
+			'Оновити блок вибіркових компонентів (правило вибору, хто обирає)'
+	})
+	@ApiParam({ name: 'id', description: 'UUID блоку' })
+	@Patch('elective-blocks/:id')
+	@HttpCode(HttpStatus.OK)
+	@Authorization(...WRITE_ROLES)
+	public updateElectiveBlock(
+		@Param('id') id: string,
+		@Body() dto: UpdateElectiveBlockDto
+	) {
+		return this.versionsService.updateElectiveBlock(id, dto)
 	}
 
 	@ApiOperation({ summary: 'Видалити блок вибіркових компонентів' })

@@ -33,6 +33,13 @@ export interface ParsedComponent {
 	integratedWithCode: string | null
 	/** true для рядків-заглушок альтернатив «Дисципліна 2/3» з «*». */
 	isElectivePlaceholder: boolean
+	/**
+	 * Компонент перезараховано на рівні плану для всієї когорти (напр. практика
+	 * за дипломом кваліфікованого робітника); може мати 0 ЄКТС.
+	 */
+	isRecognizedAtPlanLevel?: boolean
+	/** Підстава перезарахування на рівні плану. */
+	recognitionNote?: string | null
 	/** true якщо рядок належить вибірковому блоку (ВК…). */
 	isElective: boolean
 	/** Код вибіркового блоку, до якого належить альтернатива ("ВК1" …), якщо є. */
@@ -110,6 +117,10 @@ export interface ParsedElectiveBlockRule {
 	minSelections: number
 	/** Максимум дисциплін, які обирає здобувач (входить в обсяг ОПП). */
 	maxSelections: number
+	/** Обсяг вибору в кредитах, якщо ОПП задає вибір кредитами («24 кредити з переліку»). */
+	selectionEcts?: number | null
+	/** Хто обирає; за замовчуванням здобувач. */
+	chosenBy?: 'STUDENT' | 'INSTITUTION'
 }
 
 /** Повний результат парсингу одного файлу. */

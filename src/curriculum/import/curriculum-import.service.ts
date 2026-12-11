@@ -3,6 +3,7 @@ import {
 	ComponentType,
 	CurriculumComponentType,
 	CurriculumSectionType,
+	ElectiveChooser,
 	PracticeType,
 	Prisma,
 	TermControlForm
@@ -141,6 +142,8 @@ export function controlFormFor(
 export interface BlockSelection {
 	minSelections: number
 	maxSelections: number
+	selectionEcts: number | null
+	chosenBy: ElectiveChooser
 }
 
 /**
@@ -173,7 +176,21 @@ export function resolveBlockSelections(
 			maxSelections,
 			Math.max(1, Math.trunc(rule?.minSelections ?? maxSelections))
 		)
-		result.set(groupCode, { minSelections, maxSelections })
+		const selectionEcts =
+			rule?.selectionEcts !== undefined &&
+			rule.selectionEcts !== null &&
+			rule.selectionEcts > 0
+				? rule.selectionEcts
+				: null
+		result.set(groupCode, {
+			minSelections,
+			maxSelections,
+			selectionEcts,
+			chosenBy:
+				rule?.chosenBy === 'INSTITUTION'
+					? ElectiveChooser.INSTITUTION
+					: ElectiveChooser.STUDENT
+		})
 	}
 	return result
 }
@@ -210,6 +227,7 @@ export function computeOppVolumeEcts(
 				id: groupCode,
 				name: groupCode,
 				maxSelections: selections.get(groupCode)?.maxSelections ?? 1,
+				selectionEcts: selections.get(groupCode)?.selectionEcts ?? null,
 				optionEcts
 			}),
 		0
@@ -516,7 +534,12 @@ export class CurriculumImportService {
 				const semester = comp.terms[0]?.semesterNumber ?? 1
 				const selection = blockSelections.get(
 					comp.electiveGroupCode
-				) ?? { minSelections: 1, maxSelections: 1 }
+				) ?? {
+					minSelections: 1,
+					maxSelections: 1,
+					selectionEcts: null,
+					chosenBy: ElectiveChooser.STUDENT
+				}
 				const block = await tx.electiveBlock.create({
 					data: {
 						sectionId: section.id,
@@ -524,6 +547,11 @@ export class CurriculumImportService {
 						semesterNumber: semester,
 						minSelections: selection.minSelections,
 						maxSelections: selection.maxSelections,
+						selectionEcts:
+							selection.selectionEcts === null
+								? null
+								: new Prisma.Decimal(selection.selectionEcts),
+						chosenBy: selection.chosenBy,
 						orderIndex: blockByGroup.size
 					},
 					select: { id: true }
@@ -551,6 +579,8 @@ export class CurriculumImportService {
 				code: comp.code,
 				name: comp.name,
 				notes,
+				isRecognizedAtPlanLevel: comp.isRecognizedAtPlanLevel ?? false,
+				recognitionNote: comp.recognitionNote?.trim() || null,
 				componentType,
 				componentKind,
 				practiceType,

@@ -1515,7 +1515,7 @@
   "qualification": "Фаховий молодший бакалавр з будівництва та цивільної інженерії",
   "educationForm": "FULL_TIME",
   "admissionBasisRaw": "кваліфікований робітник (скорочений строк 1р10м, перезарахування навчальних практик за додатком до диплома КР)",
-  "admissionBasis": null,
+  "admissionBasis": "QUALIFIED_WORKER",
   "studyDurationMonths": 22,
   "declaredEcts": 120,
   "semesters": 4,

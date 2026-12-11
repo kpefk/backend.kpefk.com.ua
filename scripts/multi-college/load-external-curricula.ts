@@ -162,17 +162,21 @@ function toParsed(fx: Fixture, losses: Loss[]): ParsedCurriculum {
 				kind: 'NON_COMPONENT_ROW',
 				detail: `Рядок без коду «${c.name}» (${c.ects ?? 0} ЄКТС) входить у суму ОПП, але не є освітнім компонентом`
 			})
-		if (c.ects === 0)
-			losses.push({
-				kind: 'ZERO_ECTS_RECOGNIZED',
-				detail: `«${c.name}»: 0 ЄКТС, «перезараховано за дипломом кваліфікованого робітника» — немає типу «компонент, закритий перезарахуванням на рівні плану»`
-			})
+		const recognized =
+			c.ects === 0 && (c.controlRaw ?? '').includes('перезарах')
 		if (c.integratedMarker)
 			losses.push({
 				kind: 'INTEGRATED_WITHOUT_ZSO_ROW',
 				detail: `«${c.name}»: позначка інтеграції з ПЗСО, але предмет ПЗСО у плані в годинах, без ЄКТС — зв'язок не відтворюється`
 			})
-		const control = mapControl(c.controlRaw, losses, c.name)
+		const control = recognized
+			? {
+					exam: false,
+					gradedCredit: false,
+					credit: false,
+					courseWork: false
+				}
+			: mapControl(c.controlRaw, losses, c.name)
 		const semester = semesterOf.get(c) ?? 1
 		const ects = c.ects ?? 0
 		const component: ParsedComponent = {
@@ -181,6 +185,10 @@ function toParsed(fx: Fixture, losses: Loss[]): ParsedCurriculum {
 			displayMarker: c.integratedMarker ? '*' : null,
 			integratedWithCode: null,
 			isElectivePlaceholder: false,
+			isRecognizedAtPlanLevel: recognized,
+			recognitionNote: recognized
+				? 'Перезараховано за дипломом кваліфікованого робітника'
+				: null,
 			isElective: c.isElective,
 			electiveGroupCode: c.isElective ? `ВК:${sectionName}` : null,
 			examSemesters: control.exam ? [semester] : [],
@@ -237,13 +245,26 @@ function electiveRules(
 			const options = s.components
 				.filter(c => c.isElective)
 				.map(c => c.ects ?? 0)
-			const n = s.name.includes('вибором закладу')
+			const institution = s.name.includes('вибором закладу')
+			const n = institution
 				? options.length
 				: selectionsFor(fx.electiveRule, options)
+			// ОПП задає вибір кредитами, коли немає явної кількості дисциплін.
+			const target = institution
+				? null
+				: fx.electiveRule.choose_count
+					? null
+					: (fx.electiveRule.student_choose_ects ??
+						fx.electiveRule.choose_ects ??
+						null)
 			return {
 				groupCode: `ВК:${s.name}`,
 				minSelections: n,
-				maxSelections: n
+				maxSelections: n,
+				selectionEcts: target,
+				chosenBy: institution
+					? ('INSTITUTION' as const)
+					: ('STUDENT' as const)
 			}
 		})
 }
@@ -324,22 +345,18 @@ async function main(): Promise<void> {
 			}
 		})
 
-		for (const section of version.sections) {
-			for (const block of section.electiveBlocks) {
-				const options = block.options.map(o => Number(o.totalEcts))
-				if (section.name.includes('вибором закладу'))
-					losses.push({
-						kind: 'ELECTIVE_CHOSEN_BY_INSTITUTION',
-						detail: `Блок «${section.name}»: вибір закладу, не здобувача — норма п.5.8 рахує його як вільний вибір`
-					})
-				const uniq = new Set(options)
-				if (uniq.size > 1)
-					losses.push({
-						kind: 'ELECTIVE_UNEQUAL_ECTS',
-						detail: `Блок «${section.name}»: варіанти різного обсягу (${[...uniq].join('/')} ЄКТС) — правило «N кредитів на вибір» не виражається кількістю`
-					})
-			}
-		}
+		const blocks = version.sections.flatMap(section =>
+			section.electiveBlocks.map(block => ({
+				section: section.name,
+				options: block.options.length,
+				maxSelections: block.maxSelections,
+				selectionEcts:
+					block.selectionEcts === null
+						? null
+						: Number(block.selectionEcts),
+				chosenBy: block.chosenBy
+			}))
+		)
 
 		const findings = await versions.validateNorms(version.id)
 		const scaleBySection = Object.fromEntries(
@@ -363,6 +380,7 @@ async function main(): Promise<void> {
 			gradingScaleRaw: fx.gradingScaleRaw,
 			totals,
 			scaleBySection,
+			blocks,
 			losses,
 			findings: findings.map(f => ({
 				severity: f.severity,

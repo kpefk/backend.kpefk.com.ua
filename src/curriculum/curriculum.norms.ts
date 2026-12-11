@@ -3,6 +3,7 @@ import {
 	type CalendarWeekType,
 	type CurriculumSectionType,
 	type EducationForm,
+	type ElectiveChooser,
 	type TermControlForm
 } from '@prisma/client'
 
@@ -102,6 +103,21 @@ export const NORM_MAX_INSTRUCTION_WEEKS = 40
 export const NORM_MAX_ATTESTATION_WEEKS = 4
 
 /**
+ * Стандарти ФПО, розд. 3: на основі ОКР кваліфікованого робітника, ФМБ/молодшого
+ * спеціаліста або вищої освіти заклад може визнати й перезарахувати частину
+ * кредитів, але обсяг ОПП має бути не менше половини нормативного.
+ */
+export const NORM_MIN_SHORTENED_SHARE = 0.5
+
+/** Основи вступу, для яких стандарт дозволяє скорочений обсяг ОПП. */
+const SHORTENED_ADMISSION_BASES: ReadonlySet<AdmissionBasis> =
+	new Set<AdmissionBasis>([
+		'QUALIFIED_WORKER',
+		'JUNIOR_BACHELOR',
+		'HIGHER_EDUCATION'
+	])
+
+/**
  * Розділи, що НЕ входять в обсяг освітньо-професійної програми:
  *  • SECONDARY_EDUCATION — інтегрована освітня програма профільної середньої
  *    освіти (Наказ МОН № 510, п. 5.11: для вступу на основі базової середньої
@@ -152,6 +168,8 @@ export interface NormComponentInput {
 	readonly selfStudyHours: number | null
 	readonly otherHours: number | null
 	readonly electiveBlockId: string | null
+	/** Перезараховано на рівні плану для всієї когорти (може мати 0 ЄКТС). */
+	readonly isRecognizedAtPlanLevel?: boolean
 	readonly terms: readonly NormTermInput[]
 }
 
@@ -162,6 +180,10 @@ export interface NormElectiveBlockInput {
 	readonly maxSelections: number
 	/** ЄКТС кожної альтернативи, запропонованої у блоці. */
 	readonly optionEcts: readonly number[]
+	/** Обсяг вибору в кредитах, якщо ОПП задає вибір кредитами; null — за кількістю. */
+	readonly selectionEcts?: number | null
+	/** Хто обирає; блоки закладу не входять у вільний вибір здобувача (п. 5.8). */
+	readonly chosenBy?: ElectiveChooser
 }
 
 export interface NormCalendarWeekInput {
@@ -210,9 +232,16 @@ function oppComponents(
 	return components.filter(c => !NON_OPP_SECTION_TYPES.has(c.sectionType))
 }
 
-/** Скільки кредитів здобувач набирає в блоці: maxSelections × середній обсяг альтернативи. */
+/**
+ * Скільки кредитів здобувач набирає в блоці: явний обсяг вибору в кредитах
+ * (не більше за всю пропозицію) або maxSelections × середній обсяг альтернативи.
+ */
 export function blockSelectionEcts(block: NormElectiveBlockInput): number {
 	if (block.optionEcts.length === 0) return 0
+	if (block.selectionEcts !== undefined && block.selectionEcts !== null) {
+		const offered = block.optionEcts.reduce((s, e) => s + e, 0)
+		return Math.min(block.selectionEcts, offered)
+	}
 	const averageOption =
 		block.optionEcts.reduce((s, e) => s + e, 0) / block.optionEcts.length
 	return (
@@ -278,9 +307,27 @@ function checkTotalEcts(input: CurriculumNormInput): NormFinding[] {
 		return findings
 	}
 
-	// На основі ПТО/ФПО/ВО обсяг визначає заклад, але не менше 50 % (стандарти, розд. 3).
-	// У системі така основа вступу не змодельована (AdmissionBasis має лише 9/11 класів),
-	// тож для обох основ очікуємо повний нормативний обсяг ОПП.
+	// На основі кваліфікованого робітника / ФМБ / ВО обсяг визначає заклад з
+	// урахуванням перезарахування, але в межах [50 %; 100 %] нормативного.
+	if (SHORTENED_ADMISSION_BASES.has(input.admissionBasis)) {
+		const minimum = round2(input.normativeEcts * NORM_MIN_SHORTENED_SHARE)
+		if (
+			input.declaredTotalEcts < minimum - 0.01 ||
+			input.declaredTotalEcts > input.normativeEcts + 0.01
+		) {
+			findings.push({
+				severity: 'BLOCK',
+				code: 'SHORTENED_ECTS_OUT_OF_RANGE',
+				source: 'Стандарт ФПО, розд. 3',
+				message:
+					`Обсяг плану (${input.declaredTotalEcts} ЄКТС) для скороченого строку навчання ` +
+					`має бути від ${minimum} до ${input.normativeEcts} ЄКТС ` +
+					`(не менше ${NORM_MIN_SHORTENED_SHARE * 100} % нормативного обсягу ОПП).`
+			})
+		}
+		return findings
+	}
+
 	if (Math.abs(input.declaredTotalEcts - input.normativeEcts) > 0.01) {
 		findings.push({
 			severity: 'BLOCK',
@@ -312,6 +359,8 @@ function checkElectiveShare(input: CurriculumNormInput): NormFinding[] {
 	let offeredEcts = 0
 
 	for (const block of input.electiveBlocks) {
+		// Вибір закладу — частина ОПП, але не вільний вибір здобувача (п. 5.8).
+		if (block.chosenBy === 'INSTITUTION') continue
 		if (block.optionEcts.length === 0) {
 			findings.push({
 				severity: 'BLOCK',
@@ -322,14 +371,13 @@ function checkElectiveShare(input: CurriculumNormInput): NormFinding[] {
 			continue
 		}
 		const blockOffered = block.optionEcts.reduce((s, e) => s + e, 0)
-		const averageOption = blockOffered / block.optionEcts.length
-		const chosen = Math.min(block.maxSelections, block.optionEcts.length)
-		selectableEcts += blockSelectionEcts(block)
+		const blockChosen = blockSelectionEcts(block)
+		selectableEcts += blockChosen
 		offeredEcts += blockOffered
 
 		if (
 			blockOffered <
-			averageOption * chosen * NORM_MIN_ELECTIVE_OFFER_FACTOR - 0.01
+			blockChosen * NORM_MIN_ELECTIVE_OFFER_FACTOR - 0.01
 		) {
 			findings.push({
 				severity: 'WARN',
@@ -337,9 +385,8 @@ function checkElectiveShare(input: CurriculumNormInput): NormFinding[] {
 				source: 'Наказ МОН № 510, п. 5.8',
 				message:
 					`Блок «${block.name}»: пропозиція ${round2(blockOffered)} ЄКТС при обсязі вибору ` +
-					`${round2(averageOption * chosen)} ЄКТС. Норма — не менше подвійного обсягу вибору ` +
-					`(${round2(averageOption * chosen * NORM_MIN_ELECTIVE_OFFER_FACTOR)} ЄКТС), ` +
-					`тобто щонайменше ${chosen * NORM_MIN_ELECTIVE_OFFER_FACTOR} альтернатив.`
+					`${round2(blockChosen)} ЄКТС. Норма — не менше подвійного обсягу вибору ` +
+					`(${round2(blockChosen * NORM_MIN_ELECTIVE_OFFER_FACTOR)} ЄКТС).`
 			})
 		}
 	}
@@ -392,6 +439,9 @@ function checkComponentEctsHours(input: CurriculumNormInput): NormFinding[] {
 	const findings: NormFinding[] = []
 
 	for (const component of input.components) {
+		// Перезарахований на рівні плану компонент (напр. практика за дипломом
+		// кваліфікованого робітника) має 0 ЄКТС свідомо — п. 9.3 не застосовується.
+		if (component.isRecognizedAtPlanLevel) continue
 		const label = component.code
 			? `${component.code} «${component.name}»`
 			: `«${component.name}»`
@@ -595,8 +645,47 @@ function checkHoursBreakdown(input: CurriculumNormInput): NormFinding[] {
 }
 
 /**
- * Річне навантаження здобувача.
- * Наказ МОН № 510, п. 9.3.
+ * Кредити ОПП за роками навчання — з фактичного розподілу по семестрах.
+ * Альтернативи вибіркового блоку входять пропорційно обсягу вибору
+ * (обсяг вибору / вся пропозиція), бо здобувач проходить лише обрані.
+ * Повертає null, якщо семестрового розподілу немає.
+ */
+function ectsByStudyYear(
+	input: CurriculumNormInput
+): Map<number, number> | null {
+	const blockFactor = new Map<string, number>()
+	for (const block of input.electiveBlocks) {
+		const offered = block.optionEcts.reduce((s, e) => s + e, 0)
+		blockFactor.set(
+			block.id,
+			offered > 0 ? blockSelectionEcts(block) / offered : 0
+		)
+	}
+	const byYear = new Map<number, number>()
+	let hasTerms = false
+	for (const component of oppComponents(input.components)) {
+		if (component.isRecognizedAtPlanLevel) continue
+		const factor =
+			component.electiveBlockId !== null &&
+			blockFactor.has(component.electiveBlockId)
+				? (blockFactor.get(component.electiveBlockId) ?? 0)
+				: 1
+		for (const term of component.terms) {
+			hasTerms = true
+			const year = Math.ceil(term.semesterNumber / 2)
+			byYear.set(year, (byYear.get(year) ?? 0) + term.ects * factor)
+		}
+	}
+	return hasTerms ? byYear : null
+}
+
+/**
+ * Річне навантаження здобувача — окремо за кожним роком навчання.
+ * Наказ МОН № 510, п. 9.3: «як правило, 60 кредитів ЄКТС» на рік денної форми.
+ *
+ * Останній неповний рік (напр. 1 р. 10 міс.) має пропорційну норму. Для вступу
+ * на основі 9 класів роки з компонентами інтегрованої ПЗСО не перевіряються:
+ * там ОПП здобувається паралельно з профільною середньою освітою.
  */
 function checkAnnualLoad(input: CurriculumNormInput): NormFinding[] {
 	const years = studyYears(input.studyDurationMonths)
@@ -605,20 +694,41 @@ function checkAnnualLoad(input: CurriculumNormInput): NormFinding[] {
 	// Норма 60 кредитів/рік сформульована для денної форми.
 	if (input.educationForm !== 'FULL_TIME') return []
 
-	const perYear = input.declaredTotalEcts / years
-	if (Math.abs(perYear - NORM_ECTS_PER_YEAR) <= 5) return []
+	const byYear = ectsByStudyYear(input)
+	if (byYear === null) return []
 
-	return [
-		{
+	const secondaryYears = new Set<number>()
+	if (input.admissionBasis === 'AFTER_9TH_GRADE') {
+		for (const component of input.components) {
+			if (component.sectionType !== 'SECONDARY_EDUCATION') continue
+			for (const term of component.terms)
+				secondaryYears.add(Math.ceil(term.semesterNumber / 2))
+		}
+	}
+
+	const totalYears = Math.ceil(years)
+	const findings: NormFinding[] = []
+	for (let year = 1; year <= totalYears; year++) {
+		if (secondaryYears.has(year)) continue
+		const months =
+			year < totalYears
+				? 12
+				: input.studyDurationMonths - 12 * (totalYears - 1)
+		const expected = (NORM_ECTS_PER_YEAR * months) / 12
+		const actual = round2(byYear.get(year) ?? 0)
+		if (Math.abs(actual - expected) <= 5) continue
+		findings.push({
 			severity: 'WARN',
 			code: 'ANNUAL_ECTS_OFF_NORM',
 			source: 'Наказ МОН № 510, п. 9.3',
 			message:
-				`Річне навантаження — ${round2(perYear)} ЄКТС (${round2(perYear * NORM_HOURS_PER_ECTS)} год) ` +
-				`при нормі ${NORM_ECTS_PER_YEAR} ЄКТС (${NORM_HOURS_PER_YEAR} год) на навчальний рік ` +
-				`за денною формою. Обсяг ${input.declaredTotalEcts} ЄКТС на ${round2(years)} р. навчання.`
-		}
-	]
+				`${year}-й рік навчання: ${actual} ЄКТС (${round2(actual * NORM_HOURS_PER_ECTS)} год) ` +
+				`при нормі ${round2(expected)} ЄКТС` +
+				(months < 12 ? ` (${months} міс. навчання)` : '') +
+				` за денною формою.`
+		})
+	}
+	return findings
 }
 
 /**

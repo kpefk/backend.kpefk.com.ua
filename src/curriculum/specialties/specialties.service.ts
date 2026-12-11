@@ -58,7 +58,11 @@ export class SpecialtiesService {
 				code: dto.code.trim(),
 				name: dto.name.trim(),
 				shortName: dto.shortName?.trim() ?? null,
-				isActive: dto.isActive ?? true
+				isActive: dto.isActive ?? true,
+				normativeEcts: dto.normativeEcts ?? null,
+				standardReference: dto.standardReference?.trim() || null,
+				nonFormalRecognitionMaxShare:
+					dto.nonFormalRecognitionMaxShare ?? null
 			}
 		})
 	}
@@ -84,7 +88,17 @@ export class SpecialtiesService {
 				...(dto.shortName !== undefined && {
 					shortName: dto.shortName?.trim() ?? null
 				}),
-				...(dto.isActive !== undefined && { isActive: dto.isActive })
+				...(dto.isActive !== undefined && { isActive: dto.isActive }),
+				...(dto.normativeEcts !== undefined && {
+					normativeEcts: dto.normativeEcts
+				}),
+				...(dto.standardReference !== undefined && {
+					standardReference: dto.standardReference?.trim() || null
+				}),
+				...(dto.nonFormalRecognitionMaxShare !== undefined && {
+					nonFormalRecognitionMaxShare:
+						dto.nonFormalRecognitionMaxShare
+				})
 			}
 		})
 	}

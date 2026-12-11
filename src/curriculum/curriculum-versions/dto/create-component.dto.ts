@@ -114,6 +114,24 @@ export class CreateComponentDto {
 	@IsString()
 	notes?: string
 
+	@ApiPropertyOptional({
+		description:
+			'Перезараховано на рівні плану для всієї когорти (напр. практика за дипломом кваліфікованого робітника); може мати 0 ЄКТС',
+		default: false
+	})
+	@IsOptional()
+	@IsBoolean()
+	isRecognizedAtPlanLevel?: boolean
+
+	@ApiPropertyOptional({
+		description: 'Підстава перезарахування на рівні плану',
+		example: 'Перезараховано за дипломом кваліфікованого робітника'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(512)
+	recognitionNote?: string
+
 	// ── Розподіл годин ─────────────────────────────────────────────────────────
 
 	@ApiPropertyOptional({

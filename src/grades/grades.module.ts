@@ -4,6 +4,8 @@ import { AttendanceModule } from '@/attendance/attendance.module'
 import { PrismaModule } from '@/prisma/prisma.module'
 import { UserModule } from '@/user/user.module'
 
+import { AcademicCertificatesController } from './academic-certificates/academic-certificates.controller'
+import { AcademicCertificatesService } from './academic-certificates/academic-certificates.service'
 import { GradeScaleService } from './grade-scale.service'
 import { GradeWeightSettingsService } from './grade-weight-settings.service'
 import { GradesController } from './grades.controller'
@@ -12,12 +14,13 @@ import { VidomistService } from './vidomist.service'
 
 @Module({
 	imports: [PrismaModule, UserModule, AttendanceModule],
-	controllers: [GradesController],
+	controllers: [GradesController, AcademicCertificatesController],
 	providers: [
 		GradesService,
 		GradeScaleService,
 		VidomistService,
-		GradeWeightSettingsService
+		GradeWeightSettingsService,
+		AcademicCertificatesService
 	],
 	exports: [GradeScaleService, GradesService]
 })

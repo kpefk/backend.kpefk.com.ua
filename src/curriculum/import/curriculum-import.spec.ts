@@ -121,7 +121,9 @@ describe('resolveBlockSelections', () => {
 		const parsed = plan([section([elective('ВК1', 4), elective('ВК1', 4)])])
 		expect(resolveBlockSelections(parsed).get('ВК1')).toEqual({
 			minSelections: 1,
-			maxSelections: 1
+			maxSelections: 1,
+			selectionEcts: null,
+			chosenBy: 'STUDENT'
 		})
 	})
 
@@ -136,10 +138,38 @@ describe('resolveBlockSelections', () => {
 			],
 			[{ groupCode: 'ВК', minSelections: 3, maxSelections: 5 }]
 		)
-		expect(resolveBlockSelections(parsed).get('ВК')).toEqual({
+		expect(resolveBlockSelections(parsed).get('ВК')).toMatchObject({
 			minSelections: 2,
 			maxSelections: 2
 		})
+	})
+
+	it('передає обсяг вибору в кредитах і вибір закладу', () => {
+		const parsed = plan(
+			[
+				section([
+					elective('ВК', 4),
+					elective('ВК', 6),
+					elective('ВК', 8)
+				])
+			],
+			[
+				{
+					groupCode: 'ВК',
+					minSelections: 2,
+					maxSelections: 2,
+					selectionEcts: 10,
+					chosenBy: 'INSTITUTION'
+				}
+			]
+		)
+		const selections = resolveBlockSelections(parsed)
+		expect(selections.get('ВК')).toMatchObject({
+			selectionEcts: 10,
+			chosenBy: 'INSTITUTION'
+		})
+		// 10 кредитів вибору, а не 2 × середні 6.
+		expect(computeOppVolumeEcts(parsed, selections)).toBe(10)
 	})
 })
 

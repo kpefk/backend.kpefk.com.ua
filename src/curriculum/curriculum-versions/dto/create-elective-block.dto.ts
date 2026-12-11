@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ElectiveChooser } from '@prisma/client'
 import {
+	IsEnum,
 	IsInt,
+	IsNumber,
+	IsOptional,
 	IsString,
 	Max,
 	MaxLength,
@@ -39,6 +43,27 @@ export class CreateElectiveBlockDto {
 	@IsInt()
 	@Min(1)
 	maxSelections!: number
+
+	@ApiPropertyOptional({
+		description:
+			'Обсяг вибору в кредитах ЄКТС, якщо ОПП задає вибір кредитами (напр. 24); null — за кількістю',
+		example: 24,
+		nullable: true
+	})
+	@IsOptional()
+	@IsNumber({ maxDecimalPlaces: 2 })
+	@Min(0.5)
+	selectionEcts?: number | null
+
+	@ApiPropertyOptional({
+		enum: ElectiveChooser,
+		description:
+			'Хто обирає: здобувач (вільний вибір, п. 5.8 Наказу 510) чи заклад',
+		default: ElectiveChooser.STUDENT
+	})
+	@IsOptional()
+	@IsEnum(ElectiveChooser)
+	chosenBy?: ElectiveChooser
 
 	@ApiProperty({ description: 'Порядок виведення', example: 1 })
 	@IsInt()
