@@ -78,11 +78,31 @@ function parseSemesterList(v: unknown): number[] {
 	return nums ? nums.map(Number).filter(n => n >= 1 && n <= 12) : []
 }
 
+/**
+ * Колонка заліків може позначати диференційований залік літерою «д» біля номера
+ * семестру («4д», «3, 4 диф»). Розділяє такі семестри на звичайні й диф. заліки.
+ */
+export function splitCreditCell(v: unknown): {
+	credit: number[]
+	graded: number[]
+} {
+	const credit: number[] = []
+	const graded: number[] = []
+	for (const m of lower(v).matchAll(/(\d+)\s*(д)?/g)) {
+		const n = Number(m[1])
+		if (n < 1 || n > 12) continue
+		;(m[2] ? graded : credit).push(n)
+	}
+	return { credit, graded }
+}
+
 interface ColumnMap {
 	code: number
 	name: number
 	exam: number
 	credit: number
+	/** Окрема колонка диф. заліків; -1 якщо в шапці немає. */
+	gradedCredit: number
 	courseWork: number
 	totalHours: number
 	ects: number
@@ -160,7 +180,11 @@ function detectColumns(rows: Matrix): ColumnMap {
 			s => s.includes('назва') || s.includes('найменування')
 		),
 		exam: findCol(header, s => s.includes('екзамен')),
-		credit: findCol(header, s => s.includes('залік')),
+		credit: findCol(header, s => s.includes('залік') && !s.includes('диф')),
+		gradedCredit: findCol(
+			header,
+			s => s.includes('залік') && s.includes('диф')
+		),
 		courseWork: findCol(header, s => s.includes('курсов')),
 		totalHours: findCol(
 			header,
@@ -374,6 +398,7 @@ function parsePlanSheet(
 		}
 
 		const rawExam = colVal(row, cols.exam)
+		const creditCell = splitCreditCell(row[cols.credit])
 		const isElective = /^вк/i.test(code)
 		const isPlaceholder = placeholder
 
@@ -402,7 +427,11 @@ function parsePlanSheet(
 					? lastElectiveGroupCode
 					: null,
 			examSemesters: parseSemesterList(row[cols.exam]),
-			creditSemesters: parseSemesterList(row[cols.credit]),
+			creditSemesters: creditCell.credit,
+			gradedCreditSemesters: [
+				...creditCell.graded,
+				...parseSemesterList(row[cols.gradedCredit])
+			],
 			courseWorkSemesters: parseSemesterList(row[cols.courseWork]),
 			rawExam: rawExam && !/^[\d\s,]+$/.test(rawExam) ? rawExam : null,
 			totalHours,

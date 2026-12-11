@@ -211,7 +211,7 @@ function oppComponents(
 }
 
 /** Скільки кредитів здобувач набирає в блоці: maxSelections × середній обсяг альтернативи. */
-function blockSelectionEcts(block: NormElectiveBlockInput): number {
+export function blockSelectionEcts(block: NormElectiveBlockInput): number {
 	if (block.optionEcts.length === 0) return 0
 	const averageOption =
 		block.optionEcts.reduce((s, e) => s + e, 0) / block.optionEcts.length

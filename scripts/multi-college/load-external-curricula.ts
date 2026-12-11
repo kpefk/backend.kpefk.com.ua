@@ -79,29 +79,34 @@ function assertTestDatabase(): void {
 	}
 }
 
-/** Сира форма контролю з ОПП → те, що вміє виразити ParsedCurriculum. */
+/** Сира форма контролю з ОПП → поля ParsedComponent. */
+interface ControlMarks {
+	exam: boolean
+	gradedCredit: boolean
+	credit: boolean
+	courseWork: boolean
+}
+
 function mapControl(
 	raw: string | null,
 	losses: Loss[],
 	name: string
-): { exam: boolean; credit: boolean; courseWork: boolean } {
+): ControlMarks {
 	const r = (raw ?? '').toLowerCase()
 	const courseWork = r.includes('курсов')
-	if (
-		r.startsWith('екзамен') ||
-		r.startsWith('іспит') ||
-		r.startsWith('екзмен')
-	)
-		return { exam: true, credit: false, courseWork }
-	if (r === 'залік') return { exam: false, credit: true, courseWork }
+	const none = { exam: false, gradedCredit: false, credit: false, courseWork }
+	if (/^(екзамен|іспит|екзмен)|кваліфікаційний іспит|захист/.test(r))
+		return { ...none, exam: true }
+	// «Семестрова оцінка» без окремого контрольного заходу — диференційована оцінка.
+	if (r.includes('диф') || r.includes('семестров'))
+		return { ...none, gradedCredit: true }
+	if (r.startsWith('залік')) return { ...none, credit: true }
 	if (r.length > 0)
 		losses.push({
 			kind: 'CONTROL_FORM_NOT_REPRESENTABLE',
-			detail: `«${name}»: «${raw}» → імпорт не має такої форми (стає CREDIT/null)`
+			detail: `«${name}»: «${raw}» → невідома форма контролю`
 		})
-	if (r.includes('кваліфікаційний іспит'))
-		return { exam: true, credit: false, courseWork }
-	return { exam: false, credit: r.length > 0, courseWork }
+	return none
 }
 
 /**
@@ -180,6 +185,7 @@ function toParsed(fx: Fixture, losses: Loss[]): ParsedCurriculum {
 			electiveGroupCode: c.isElective ? `ВК:${sectionName}` : null,
 			examSemesters: control.exam ? [semester] : [],
 			creditSemesters: control.credit ? [semester] : [],
+			gradedCreditSemesters: control.gradedCredit ? [semester] : [],
 			courseWorkSemesters: control.courseWork ? [semester] : [],
 			rawExam: null,
 			totalHours: Math.round(ects * 30),
@@ -214,9 +220,32 @@ function toParsed(fx: Fixture, losses: Loss[]): ParsedCurriculum {
 			weeks: null
 		})),
 		sections: [...sections.values()],
+		electiveBlocks: electiveRules(fx, [...sections.values()]),
 		timeBudget: [],
 		warnings: []
 	}
+}
+
+/** Правила вибору блоків для імпорту: вибір закладу — усі варіанти, інакше правило ОПП. */
+function electiveRules(
+	fx: Fixture,
+	sections: ParsedSection[]
+): NonNullable<ParsedCurriculum['electiveBlocks']> {
+	return sections
+		.filter(s => s.components.some(c => c.isElective))
+		.map(s => {
+			const options = s.components
+				.filter(c => c.isElective)
+				.map(c => c.ects ?? 0)
+			const n = s.name.includes('вибором закладу')
+				? options.length
+				: selectionsFor(fx.electiveRule, options)
+			return {
+				groupCode: `ВК:${s.name}`,
+				minSelections: n,
+				maxSelections: n
+			}
+		})
 }
 
 /** Скільки компонентів з відкритого переліку обирає здобувач (для ElectiveBlock.maxSelections). */
@@ -295,25 +324,14 @@ async function main(): Promise<void> {
 			}
 		})
 
-		// Імпорт створює блок «обрати 1»; відкритий перелік «обрати N» доводиться правити вручну.
 		for (const section of version.sections) {
 			for (const block of section.electiveBlocks) {
 				const options = block.options.map(o => Number(o.totalEcts))
-				const institutionChoice =
-					section.name.includes('вибором закладу')
-				const max = institutionChoice
-					? options.length
-					: selectionsFor(fx.electiveRule, options)
-				if (max !== block.maxSelections) {
-					await prisma.electiveBlock.update({
-						where: { id: block.id },
-						data: { minSelections: max, maxSelections: max }
-					})
+				if (section.name.includes('вибором закладу'))
 					losses.push({
-						kind: 'ELECTIVE_BLOCK_CARDINALITY',
-						detail: `Блок «${section.name}»: імпорт задав «обрати 1 з ${options.length}», правило ОПП — обрати ${max}${institutionChoice ? ' (вибір закладу, не здобувача)' : ''}`
+						kind: 'ELECTIVE_CHOSEN_BY_INSTITUTION',
+						detail: `Блок «${section.name}»: вибір закладу, не здобувача — норма п.5.8 рахує його як вільний вибір`
 					})
-				}
 				const uniq = new Set(options)
 				if (uniq.size > 1)
 					losses.push({

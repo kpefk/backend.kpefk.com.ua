@@ -10,6 +10,8 @@ import {
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { blockSelectionEcts } from '../curriculum.norms'
+
 import {
 	CurriculumPart,
 	ParsedComponent,
@@ -48,9 +50,10 @@ function mapSectionType(
 			return CurriculumSectionType.OPTIONAL_COURSES
 		return CurriculumSectionType.SECONDARY_EDUCATION
 	}
-	if (n.includes('загальні компетентн'))
+	if (n.includes('загальні компетентн') || n.includes('загальна підготовка'))
 		return CurriculumSectionType.GENERAL_COMPETENCY
-	if (n.includes('за вибором') || n.includes('вибіркова'))
+	// «вибірков» — і «вибіркова частина», і «вибіркові компоненти», і «вибірковий блок».
+	if (n.includes('за вибором') || n.includes('вибірков'))
 		return CurriculumSectionType.ELECTIVE
 	if (n.includes('практ')) return CurriculumSectionType.PRACTICE
 	if (n.includes('атестац')) return CurriculumSectionType.ATTESTATION
@@ -109,14 +112,109 @@ function mapComponentKind(
 	return CurriculumComponentType.REGULAR
 }
 
-/** Форма контролю для семестру за списками екзаменів/заліків. */
-function controlFormFor(
+/**
+ * Форма контролю для семестру за списками екзаменів / диф. заліків / заліків.
+ * Компоненти атестації (кваліфікаційний іспит, захист кваліфікаційної роботи)
+ * без явної позначки в останньому семестрі отримують EXAM — вони завжди
+ * завершуються оцінкою за шкалою, а не «зараховано».
+ */
+export function controlFormFor(
 	semester: number,
-	comp: ParsedComponent
+	comp: ParsedComponent,
+	componentType: ComponentType,
+	isLastTerm: boolean
 ): TermControlForm | null {
 	if (comp.examSemesters.includes(semester)) return TermControlForm.EXAM
+	if (comp.gradedCreditSemesters?.includes(semester))
+		return TermControlForm.GRADED_CREDIT
 	if (comp.creditSemesters.includes(semester)) return TermControlForm.CREDIT
+	if (
+		isLastTerm &&
+		(componentType === ComponentType.QUALIFICATION_EXAM ||
+			componentType === ComponentType.QUALIFICATION_WORK_DEFENSE)
+	)
+		return TermControlForm.EXAM
 	return null
+}
+
+/** Кількість дисциплін, яку обирає здобувач у кожному блоці (ВКn). */
+export interface BlockSelection {
+	minSelections: number
+	maxSelections: number
+}
+
+/**
+ * Правила вибору блоків: з `parsed.electiveBlocks`, інакше «обрати 1».
+ * Межі обрізаються кількістю реальних альтернатив блоку.
+ */
+export function resolveBlockSelections(
+	parsed: ParsedCurriculum
+): Map<string, BlockSelection> {
+	const optionCount = new Map<string, number>()
+	for (const c of parsed.sections.flatMap(s => s.components)) {
+		if (!c.isElective || c.isElectivePlaceholder || !c.electiveGroupCode)
+			continue
+		optionCount.set(
+			c.electiveGroupCode,
+			(optionCount.get(c.electiveGroupCode) ?? 0) + 1
+		)
+	}
+	const rules = new Map(
+		(parsed.electiveBlocks ?? []).map(r => [r.groupCode, r])
+	)
+	const result = new Map<string, BlockSelection>()
+	for (const [groupCode, count] of optionCount) {
+		const rule = rules.get(groupCode)
+		const maxSelections = Math.min(
+			count,
+			Math.max(1, Math.trunc(rule?.maxSelections ?? 1))
+		)
+		const minSelections = Math.min(
+			maxSelections,
+			Math.max(1, Math.trunc(rule?.minSelections ?? maxSelections))
+		)
+		result.set(groupCode, { minSelections, maxSelections })
+	}
+	return result
+}
+
+/**
+ * Обсяг ОПП у кредитах ЄКТС за розпарсеним планом — за тим самим правилом, що
+ * й нормативна перевірка (`oppVolumeEcts`): обовʼязкові компоненти фахової частини
+ * + обсяг вибору кожного блоку (maxSelections × середній обсяг альтернативи).
+ * Сума всіх альтернатив тут хибна: план з реальним відкритим переліком
+ * отримав би обсяг понад стандарт і BLOCK `ECTS_SUM_MISMATCH`.
+ */
+export function computeOppVolumeEcts(
+	parsed: ParsedCurriculum,
+	selections: Map<string, BlockSelection>
+): number {
+	const professional = parsed.sections
+		.filter(s => s.part === 'PROFESSIONAL')
+		.flatMap(s => s.components)
+		.filter(c => !c.isElectivePlaceholder)
+	const mandatory = professional
+		.filter(c => !(c.isElective && c.electiveGroupCode))
+		.reduce((acc, c) => acc + (c.ects ?? 0), 0)
+	const optionsByGroup = new Map<string, number[]>()
+	for (const c of professional) {
+		if (!c.isElective || !c.electiveGroupCode) continue
+		const list = optionsByGroup.get(c.electiveGroupCode) ?? []
+		list.push(c.ects ?? 0)
+		optionsByGroup.set(c.electiveGroupCode, list)
+	}
+	const blocks = [...optionsByGroup].reduce(
+		(acc, [groupCode, optionEcts]) =>
+			acc +
+			blockSelectionEcts({
+				id: groupCode,
+				name: groupCode,
+				maxSelections: selections.get(groupCode)?.maxSelections ?? 1,
+				optionEcts
+			}),
+		0
+	)
+	return round2(mandatory + blocks)
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -147,14 +245,12 @@ export class CurriculumImportService {
 			throw new NotFoundException('Освітню програму (ОПП) не знайдено.')
 
 		const parsed = dto.parsed
+		const blockSelections = resolveBlockSelections(parsed)
 
-		// Сумарні ЄКТС плану — сума ЄКТС компонентів фахової частини.
-		const totalEcts = round2(
-			parsed.sections
-				.filter(s => s.part === 'PROFESSIONAL')
-				.flatMap(s => s.components)
-				.reduce((acc, c) => acc + (c.ects ?? 0), 0)
-		)
+		// Обсяг ОПП: заявлений адміністратором (з тексту ОПП) або обчислений.
+		const totalEcts =
+			dto.declaredTotalEcts ??
+			computeOppVolumeEcts(parsed, blockSelections)
 
 		return this.prisma.$transaction(async tx => {
 			// Find-or-create контейнер навчального плану (унікальний ключ).
@@ -175,7 +271,9 @@ export class CurriculumImportService {
 					studyDurationMonths: dto.studyDurationMonths,
 					totalEcts: new Prisma.Decimal(totalEcts)
 				},
-				update: {},
+				// Повторний імпорт оновлює обсяг: інакше лишалось би значення
+				// першого імпорту, з яким нова версія вже не збігається.
+				update: { totalEcts: new Prisma.Decimal(totalEcts) },
 				select: { id: true }
 			})
 
@@ -303,6 +401,7 @@ export class CurriculumImportService {
 							comp: effective,
 							orderIndex: ci,
 							blockByGroup,
+							blockSelections,
 							noteOverride:
 								'Інтегрований освітній компонент — викладається у складі ЗСО'
 						})
@@ -317,7 +416,8 @@ export class CurriculumImportService {
 						section,
 						comp,
 						orderIndex: ci,
-						blockByGroup
+						blockByGroup,
+						blockSelections
 					})
 					componentCount++
 					termCount += comp.terms.length
@@ -395,10 +495,12 @@ export class CurriculumImportService {
 			comp: ParsedComponent
 			orderIndex: number
 			blockByGroup: Map<string, string>
+			blockSelections: Map<string, BlockSelection>
 			noteOverride?: string
 		}
 	): Promise<string> {
-		const { section, comp, orderIndex, blockByGroup } = args
+		const { section, comp, orderIndex, blockByGroup, blockSelections } =
+			args
 
 		const componentType = mapComponentType(comp.name)
 		const practiceType = mapPracticeType(comp.name)
@@ -412,13 +514,16 @@ export class CurriculumImportService {
 				electiveBlockId = existing
 			} else {
 				const semester = comp.terms[0]?.semesterNumber ?? 1
+				const selection = blockSelections.get(
+					comp.electiveGroupCode
+				) ?? { minSelections: 1, maxSelections: 1 }
 				const block = await tx.electiveBlock.create({
 					data: {
 						sectionId: section.id,
 						name: `Вибірковий блок ${comp.electiveGroupCode}`,
 						semesterNumber: semester,
-						minSelections: 1,
-						maxSelections: 1,
+						minSelections: selection.minSelections,
+						maxSelections: selection.maxSelections,
 						orderIndex: blockByGroup.size
 					},
 					select: { id: true }
@@ -463,7 +568,7 @@ export class CurriculumImportService {
 				selfStudyHours: comp.selfStudyHours,
 				otherHours: comp.otherHours,
 				terms: {
-					create: comp.terms.map(t => {
+					create: comp.terms.map((t, ti) => {
 						const termEcts =
 							ects > 0 && termHoursSum > 0
 								? round2((ects * t.hours) / termHoursSum)
@@ -473,7 +578,12 @@ export class CurriculumImportService {
 							ects: new Prisma.Decimal(termEcts),
 							hours: t.hours,
 							hoursPerWeek: t.hoursPerWeek,
-							controlForm: controlFormFor(t.semesterNumber, comp),
+							controlForm: controlFormFor(
+								t.semesterNumber,
+								comp,
+								componentType,
+								ti === comp.terms.length - 1
+							),
 							hasCourseWork: comp.courseWorkSemesters.includes(
 								t.semesterNumber
 							)
