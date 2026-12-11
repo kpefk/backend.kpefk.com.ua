@@ -1,0 +1,2082 @@
+[
+ {
+  "slug": "vtfk-072",
+  "institution": "Вінницький транспортний фаховий коледж",
+  "source": "https://drive.google.com/file/d/1QPiJRcbMeLrBXqxvAPcYZEdbNKLZbU3m",
+  "specialtyCode": "072",
+  "specialtyName": "Фінанси, банківська справа, страхування та фондовий ринок",
+  "programName": "Фінанси, банківська справа, страхування та фондовий ринок",
+  "qualification": "Фаховий молодший бакалавр",
+  "educationForm": "FULL_TIME",
+  "admissionBasisRaw": "базова середня освіта (ОПП 120 ЄКТС + інтегрована ПЗСО 2660 год)",
+  "admissionBasis": "AFTER_9TH_GRADE",
+  "studyDurationMonths": 34,
+  "declaredEcts": 120,
+  "semesters": 6,
+  "oppSemestersFrom": 1,
+  "gradingScaleRaw": "12-бальна (1–2 курс, ПЗСО) + 4-бальна національна",
+  "electiveRule": {
+   "kind": "open_list",
+   "choose_ects": 15
+  },
+  "components": [
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК1",
+    "name": "Історія України та культурологія*(Історія України, Зарубіжна література)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК2",
+    "name": "Основи економічної теорії*",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК3",
+    "name": "Основи правознавства*",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК4",
+    "name": "Українська мова (за проф. спрямуванням)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК5",
+    "name": "Іноземна мова (за проф. спрямуванням)",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК6",
+    "name": "Основи вищої математики*(Математика)",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК7",
+    "name": "Фінансова грамотність*",
+    "ects": 5.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК8",
+    "name": "Економіка підприємства*",
+    "ects": 5.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК9",
+    "name": "Гроші і кредит",
+    "ects": 6.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК10",
+    "name": "Технологія галузі* (Технології)",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК11",
+    "name": "Банківські операції",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК12",
+    "name": "Податкова система",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК13",
+    "name": "Фінанси* (курсова)",
+    "ects": 6.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК14",
+    "name": "Бухгалтерський облік*",
+    "ects": 6.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК15",
+    "name": "Бюджетна система",
+    "ects": 3.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК16",
+    "name": "Бухгалтерський облік і звітність у комерційних банках",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК17",
+    "name": "Страхові послуги",
+    "ects": 3.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК18",
+    "name": "Інформаційні системи і технології у фінансово-кредитних установах",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК19",
+    "name": "Безпека життєдіяльності і основи охоронаи праці",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК20",
+    "name": "Фінанси підприємств",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК21",
+    "name": "Фондовий ринок",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК22",
+    "name": "Фінансовий облік та звітність",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК23",
+    "name": "Навчальна практика з інформатики та комп’ютерної техніки",
+    "ects": 1.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК24",
+    "name": "Навчальна практика з фінансів",
+    "ects": 1.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК25",
+    "name": "Навчальна практика з банківських операцій",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК26",
+    "name": "Виробнича практика",
+    "ects": 9.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК27",
+    "name": "Атестація здобувачів фахової передвищої освіти",
+    "ects": 1.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК1",
+    "name": "Статистика *",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": true,
+    "integratedMarker": true
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК2",
+    "name": "Основи менеджменту",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК3",
+    "name": "Контроль і ревізія",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК4",
+    "name": "Основи маркетингу",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК5",
+    "name": "Фінансове право",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК6",
+    "name": "Психологія",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК7",
+    "name": "Цифровий маркетинг",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК8",
+    "name": "Зовнішньоекономічна діяльність",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК9",
+    "name": "Політика занятості і ринок праці",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК10",
+    "name": "Соціологія",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   }
+  ]
+ },
+ {
+  "slug": "vtfk-076",
+  "institution": "Вінницький транспортний фаховий коледж",
+  "source": "https://drive.google.com/file/d/1ME4W7Jy67g6TQGD1NWFuiJpefHBAIn9U",
+  "specialtyCode": "076",
+  "specialtyName": "Підприємництво та торгівля",
+  "programName": "Підприємництво та торгівля",
+  "qualification": "Фаховий молодший бакалавр",
+  "educationForm": "FULL_TIME",
+  "admissionBasisRaw": "базова середня освіта (ОПП 120 ЄКТС + інтегрована ПЗСО 2660 год)",
+  "admissionBasis": "AFTER_9TH_GRADE",
+  "studyDurationMonths": 34,
+  "declaredEcts": 120,
+  "semesters": 6,
+  "oppSemestersFrom": 1,
+  "gradingScaleRaw": "12-бальна (1–2 курс, ПЗСО) + 4-бальна національна",
+  "electiveRule": {
+   "kind": "open_list",
+   "choose_ects": 15
+  },
+  "components": [
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК1",
+    "name": "Історія України та культурологія* (Історія України, Зарубіжна література)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК2",
+    "name": "Основи економічної теорії*",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК3",
+    "name": "Основи правознавства*",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК4",
+    "name": "Фінансова грамотність*",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК5",
+    "name": "Українська мова (за проф. спрямуванням)",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК6",
+    "name": "Іноземна мова (за проф. спрямуванням)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК7",
+    "name": "Основи вищої математики* (Математика)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК8",
+    "name": "Економіка підприємства*",
+    "ects": 5.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК9",
+    "name": "Технологія галузі*(Технологгії)",
+    "ects": 3.0,
+    "controlRaw": "семестрова",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК10",
+    "name": "Товарознавство*",
+    "ects": 6.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК11",
+    "name": "Підприємницька діяльність",
+    "ects": 5.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК12",
+    "name": "Бухгалтерський облік*",
+    "ects": 6.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": true
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК13",
+    "name": "Фінансовий облік та звітність",
+    "ects": 5.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК14",
+    "name": "Основи комерційної діяльності (курсова)",
+    "ects": 7.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК15",
+    "name": "Основи маркетингу",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК16",
+    "name": "Організація і технологія торгівельних процесів",
+    "ects": 3.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК17",
+    "name": "Інформаційні системи і технології в підприємництві та торгівлі",
+    "ects": 5.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК18",
+    "name": "Логістика",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК19",
+    "name": "Основи менеджменту",
+    "ects": 3.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК20",
+    "name": "Податкова система",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК21",
+    "name": "Страхові послуги",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК22",
+    "name": "Безпека життєдіяльності і основи охорони праці",
+    "ects": 4.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК23",
+    "name": "Навчальна практика з інформатики та комп’ютерної техніки",
+    "ects": 1.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК24",
+    "name": "Навчальна практика з товарознавства",
+    "ects": 1.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК25",
+    "name": "Навчальна практика з підприємницької діяльності",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК26",
+    "name": "Виробнича практика",
+    "ects": 9.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК28",
+    "name": "Кваліфікаційний іспит",
+    "ects": 1.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК1",
+    "name": "Статистика",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК2",
+    "name": "Банківські операції",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК3",
+    "name": "Контроль і ревізія",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК4",
+    "name": "Етика бізнесу",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК5",
+    "name": "Планування та організація підприємств",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК6",
+    "name": "Фінанси підприємств",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК7",
+    "name": "Економічний аналіз",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК8",
+    "name": "Політика занятості та ринок праці",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК9",
+    "name": "Цифровий маркетинг",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК10",
+    "name": "Гроші та кредит",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   }
+  ]
+ },
+ {
+  "slug": "sfkeit-d7",
+  "institution": "Самбірський фаховий коледж економіки та інформаційних технологій",
+  "source": "https://drive.google.com/file/d/1iPS23J_SL228E-MHjqawddYWifjDL7py",
+  "specialtyCode": "D7",
+  "specialtyName": "Торгівля",
+  "programName": "Комерційна діяльність та логістика",
+  "qualification": "Фаховий молодший бакалавр з торгівлі",
+  "educationForm": "FULL_TIME",
+  "admissionBasisRaw": "базова середня освіта (2р10м) або повна загальна середня",
+  "admissionBasis": "AFTER_9TH_GRADE",
+  "studyDurationMonths": 34,
+  "declaredEcts": 120,
+  "semesters": 6,
+  "oppSemestersFrom": 1,
+  "gradingScaleRaw": "не зазначено в ОПП",
+  "electiveRule": {
+   "kind": "open_list",
+   "choose_count": 4,
+   "choose_ects": 12
+  },
+  "components": [
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК1",
+    "name": "Іноземна мова (за професійним спрямуванням)",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК2",
+    "name": "Історія України",
+    "ects": 3.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК3",
+    "name": "Українська мова (за професійним спрямуванням)",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК4",
+    "name": "Господарське право",
+    "ects": 2.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК5",
+    "name": "Фізичне виховання",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК6",
+    "name": "Економічна теорія",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК7",
+    "name": "Прикладна статистика",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК8",
+    "name": "Інформатика і комп’ютерна техніка",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК9",
+    "name": "Економіка підприємства",
+    "ects": 6.0,
+    "controlRaw": "екзамен, курсова робота",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК10",
+    "name": "Екологія",
+    "ects": 2.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК11",
+    "name": "Безпека життєдіяльності, охорона праці та цивільний захист",
+    "ects": 2.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК12",
+    "name": "Культурологія. Основи філософських знань",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК13",
+    "name": "Бухгалтерський облік",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК14",
+    "name": "Фінанси підприємств",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК15",
+    "name": "Психологія. Психічне здоров’я",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК16",
+    "name": "Комерційна діяльність",
+    "ects": 8.0,
+    "controlRaw": "екзамен, курсова робота",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК17",
+    "name": "Комерційне товарознавство",
+    "ects": 5.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК18",
+    "name": "Фінансовий облік",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК19",
+    "name": "Комунікаційна діяльність",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК20",
+    "name": "Підприємницька діяльність",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК21",
+    "name": "Організація торгівлі",
+    "ects": 2.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК22",
+    "name": "Інформаційні системи і технології в комерційній діяльності",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК23",
+    "name": "Менеджмент",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК24",
+    "name": "Маркетинг",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК25",
+    "name": "Логістика",
+    "ects": 4.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК26",
+    "name": "Податкова система",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК27",
+    "name": "Фінансове планування в логістиці",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК28",
+    "name": "Управління ланцюгом поставок",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Практична підготовка",
+    "code": "ОК29",
+    "name": "Навчальна практика (Економічний практикум)",
+    "ects": 1.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Практична підготовка",
+    "code": "ОК30",
+    "name": "Навчальна практика зі спеціальності",
+    "ects": 6.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Практична підготовка",
+    "code": "ОК31",
+    "name": "Виробнича практика",
+    "ects": 4.5,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Практична підготовка",
+    "code": "ОК32",
+    "name": "Атестація здобувачів фахової передвищої освіти",
+    "ects": 1.5,
+    "controlRaw": "кваліфікаційний іспит",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК1",
+    "name": "Електронна комерція",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК2",
+    "name": "Страхування",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК3",
+    "name": "Ринкові дослідження",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК4",
+    "name": "Цифровий маркетинг",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК5",
+    "name": "Інфраструктура товарного ринку.",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК6",
+    "name": "Ціноутворення",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК7",
+    "name": "Міжнародна логістика та ЗЕД",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК8",
+    "name": "Складська логістика",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК9",
+    "name": "Управління персоналом",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК10",
+    "name": "Мерчандайзинг",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК11",
+    "name": "Етика в бізнесі",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК12",
+    "name": "Економічний аналіз",
+    "ects": 3.0,
+    "controlRaw": "залік",
+    "isElective": true,
+    "integratedMarker": false
+   }
+  ]
+ },
+ {
+  "slug": "maup-d2",
+  "institution": "Хмельницький економіко-правовий фаховий коледж ПрАТ «ВНЗ «МАУП»",
+  "source": "https://drive.google.com/file/d/1vRh793K2_ACZD4fIjZHDfVgBPQlupTGx",
+  "specialtyCode": "D2",
+  "specialtyName": "Фінанси, банківська справа, страхування та фондовий ринок",
+  "programName": "Фінанси, банківська справа та страхування",
+  "qualification": "Фаховий молодший бакалавр з фінансів, банківської справи, страхування та фондового ринку",
+  "educationForm": "FULL_TIME",
+  "admissionBasisRaw": "повна загальна середня освіта (120 ЄКТС, 2 роки); є також варіант 180 ЄКТС на основі БЗСО",
+  "admissionBasis": "AFTER_11TH_GRADE",
+  "studyDurationMonths": 22,
+  "declaredEcts": 120,
+  "semesters": 4,
+  "oppSemestersFrom": 1,
+  "gradingScaleRaw": "кредитно-модульна з урахуванням ECTS",
+  "electiveRule": {
+   "kind": "open_list",
+   "choose_ects": 26
+  },
+  "components": [
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК1",
+    "name": "Історія України",
+    "ects": 1.5,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК2",
+    "name": "Українська мова (за професійним спрямуванням)",
+    "ects": 1.5,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК3",
+    "name": "Основи філософських знань",
+    "ects": 1.5,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК4",
+    "name": "Соціологія",
+    "ects": 1.5,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК5",
+    "name": "Правознавство",
+    "ects": 1.5,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК6",
+    "name": "Економічна теорія",
+    "ects": 1.5,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК7",
+    "name": "Культорологія",
+    "ects": 1.5,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК8",
+    "name": "Екологія",
+    "ects": 1.5,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК9",
+    "name": "Іноземна мова (за професійним спрямуванням)",
+    "ects": 6.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК10",
+    "name": "Фізичне виховання",
+    "ects": 4.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК11",
+    "name": "Вища математика",
+    "ects": 3.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК12",
+    "name": "Інформатика та комп’ютерна техніка",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК13",
+    "name": "Політична економія і сучасні економічні системи",
+    "ects": 3.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК14",
+    "name": "Статистика",
+    "ects": 2.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК15",
+    "name": "Охорона праці та безпека життєдіяльності",
+    "ects": 2.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК16",
+    "name": "Бюджетна система",
+    "ects": 3.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК17",
+    "name": "Економіка підприємства",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК18",
+    "name": "Фінанси підприємства",
+    "ects": 4.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК19",
+    "name": "Бухгалтерський облік",
+    "ects": 4.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК20",
+    "name": "Банківська система",
+    "ects": 5.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК21",
+    "name": "Фондовий ринок",
+    "ects": 4.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК22",
+    "name": "Бухгалтерський облік і звітність у комерційних банках",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК23",
+    "name": "Податкова система",
+    "ects": 3.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК24",
+    "name": "Страхування",
+    "ects": 4.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК25",
+    "name": "Гроші та кредит",
+    "ects": 4.0,
+    "controlRaw": "Залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК26",
+    "name": "Фінанси",
+    "ects": 4.0,
+    "controlRaw": "Екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК27",
+    "name": "Інформаційні системи і технології у фінансово-кредитних установах",
+    "ects": 3.0,
+    "controlRaw": "Екзмен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК28",
+    "name": "Навчальна практика",
+    "ects": 6.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК29",
+    "name": "Виробнича практика",
+    "ects": 8.0,
+    "controlRaw": "залік",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Обов’язкові компоненти",
+    "code": "ОК30",
+    "name": "Кваліфікаційний іспит",
+    "ects": 1.0,
+    "controlRaw": "екзамен",
+    "isElective": false,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК1",
+    "name": "Політологія",
+    "ects": 2.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК2",
+    "name": "Менеджмент",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК3",
+    "name": "Бухгалтерська експертиза",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК4",
+    "name": "Аудит підприємницької діяльності",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК5",
+    "name": "Ринок фінансових послуг",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК6",
+    "name": "Аналіз ринку нерухомості",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК7",
+    "name": "Економічний аналіз",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК8",
+    "name": "Соціальне страхування",
+    "ects": 3.0,
+    "controlRaw": "Залік",
+    "isElective": true,
+    "integratedMarker": false
+   },
+   {
+    "section": "Вибіркові компоненти",
+    "code": "ВК9",
+    "name": "Фінансовий ринок",
+    "ects": 3.0,
+    "controlRaw": null,
+    "isElective": true,
+    "integratedMarker": false
+   }
+  ]
+ },
+ {
+  "slug": "vpu2-192",
+  "institution": "ДНЗ «Вище професійне училище № 2 м. Херсона»",
+  "source": "https://drive.google.com/file/d/14YDVJ47o7oeGdV-aajq3eVLXTCLkZas1",
+  "specialtyCode": "192",
+  "specialtyName": "Будівництво та цивільна інженерія",
+  "programName": "Архітектура та будівництво",
+  "qualification": "Фаховий молодший бакалавр з будівництва та цивільної інженерії",
+  "educationForm": "FULL_TIME",
+  "admissionBasisRaw": "кваліфікований робітник (скорочений строк 1р10м, перезарахування навчальних практик за додатком до диплома КР)",
+  "admissionBasis": null,
+  "studyDurationMonths": 22,
+  "declaredEcts": 120,
+  "semesters": 4,
+  "oppSemestersFrom": 1,
+  "gradingScaleRaw": "не зазначено",
+  "electiveRule": {
+   "kind": "mixed",
+   "institution_ects": 15,
+   "student_choose_ects": 5
+  },
+  "components": [
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК1",
+    "name": "Історія України",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК2",
+    "name": "Основи правознавства",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК3",
+    "name": "Культурологія",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК4",
+    "name": "Основи філософських знань",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК5",
+    "name": "Економічна теорія",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК6",
+    "name": "Іноземна мова (за професійним спрямуванням)",
+    "ects": 3,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК7",
+    "name": "Фізичне виховання",
+    "ects": 4.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК8",
+    "name": "Вища математика",
+    "ects": 4,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК9",
+    "name": "Фізика",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК10",
+    "name": "Хімія та екологія",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК11",
+    "name": "Теоретична механіка",
+    "ects": 2,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК12",
+    "name": "Опір матеріалів",
+    "ects": 2,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК13",
+    "name": "Основи комп'ютерних технологій",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК14",
+    "name": "Безпека життєдіяльності",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК15",
+    "name": "Основи підприємництва",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК16",
+    "name": "Соціологія",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Загальна підготовка",
+    "code": "ОК17",
+    "name": "Українська мова (за професійним спрямуванням)",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК18",
+    "name": "Метрологія і стандартизація",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК19",
+    "name": "Інженерне креслення",
+    "ects": 4,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК20",
+    "name": "Будівельні конструкції",
+    "ects": 4.5,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК21",
+    "name": "Будівельна механіка",
+    "ects": 2,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК22",
+    "name": "Будівельне матеріалознавство",
+    "ects": 2,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК23",
+    "name": "Основи розрахунку будівельних конструкції",
+    "ects": 4,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК24",
+    "name": "Основи охорони праці",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК25",
+    "name": "Санітарно-технічне обладнання будівель",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК26",
+    "name": "Інженерна геодезія",
+    "ects": 3,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК27",
+    "name": "Економіка будівництва",
+    "ects": 3.5,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК28",
+    "name": "Електротехніка в будівництві",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК29",
+    "name": "Будівельна техніка",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК30",
+    "name": "Основи систем автоматизованого проєктування",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Професійна підготовка",
+    "code": "ОК31",
+    "name": "Технологія і організація будівельного виробництва",
+    "ects": 6,
+    "controlRaw": "Іспит",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК32",
+    "name": "Навчальна практика (Кам'яні і лицювальні роботи)",
+    "ects": 0,
+    "controlRaw": "перезараховано*",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК33",
+    "name": "Навчальна практика (Штукатурні і малярні роботи)",
+    "ects": 0,
+    "controlRaw": "перезараховано*",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК34",
+    "name": "Навчальна практика (Столярні роботи)",
+    "ects": 0,
+    "controlRaw": "перезараховано*",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК35",
+    "name": "Навчальна практика (Зварювальні роботи)",
+    "ects": 0,
+    "controlRaw": "перезараховано*",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК36",
+    "name": "Геодезична практика",
+    "ects": 3,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК37",
+    "name": "Технологічна практика",
+    "ects": 6,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК38",
+    "name": "Переддипломна практика",
+    "ects": 6,
+    "controlRaw": "Диф.залік",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": "ОК39",
+    "name": "Дипломне проектування",
+    "ects": 12,
+    "controlRaw": "Захист",
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Практична підготовка та атестація",
+    "code": null,
+    "name": "Сесії",
+    "ects": 6,
+    "controlRaw": null,
+    "isElective": false,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ40",
+    "name": "Архітектура будівель і споруд",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ41",
+    "name": "Професійна етика",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ42",
+    "name": "Будівельні норми і стандарти",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ43",
+    "name": "Енергозбереження в будівництві",
+    "ects": 1,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ44",
+    "name": "Металеві конструкції",
+    "ects": 2.5,
+    "controlRaw": "Іспит",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ45",
+    "name": "Реконструкція будівель і споруд",
+    "ects": 2.5,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ46",
+    "name": "Основи і фундаменти",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ47",
+    "name": "Програмне забезпечення інженерних розрахунків",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором закладу",
+    "code": "ВБ48",
+    "name": "Основи менеджменту",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": true
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ49",
+    "name": "Конструкції з дерева",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ50",
+    "name": "Метали і зварювання в будівництві",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ51",
+    "name": "Інженерна геологія",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ52",
+    "name": "Технічна механіка рідин і газів",
+    "ects": 1.5,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ53",
+    "name": "Основи дизайну",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   },
+   {
+    "section": "Вибіркові: за вибором здобувача",
+    "code": "ВБ54",
+    "name": "Кольорознавство",
+    "ects": 2,
+    "controlRaw": "Диф.залік",
+    "isElective": true,
+    "integratedMarker": false,
+    "institutionChoice": false
+   }
+  ]
+ }
+]
