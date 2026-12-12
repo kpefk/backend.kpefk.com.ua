@@ -881,7 +881,11 @@ export class CurriculumVersionsService {
 		if (!section) throw new NotFoundException('Розділ не знайдено.')
 		assertDraft(section.version)
 
-		if (dto.maxSelections < dto.minSelections) {
+		// Swagger завжди обіцяв для обох полів типове значення 1, але валідатор їх
+		// вимагав: блок із вибором у кредитах (selectionEcts) без них не створювався.
+		const minSelections = dto.minSelections ?? 1
+		const maxSelections = dto.maxSelections ?? Math.max(1, minSelections)
+		if (maxSelections < minSelections) {
 			throw new BadRequestException(
 				'maxSelections не може бути менше за minSelections.'
 			)
@@ -892,8 +896,8 @@ export class CurriculumVersionsService {
 				sectionId,
 				name: dto.name.trim(),
 				semesterNumber: dto.semesterNumber,
-				minSelections: dto.minSelections,
-				maxSelections: dto.maxSelections,
+				minSelections,
+				maxSelections,
 				selectionEcts: dto.selectionEcts ?? null,
 				chosenBy: dto.chosenBy ?? ElectiveChooser.STUDENT,
 				orderIndex: dto.orderIndex

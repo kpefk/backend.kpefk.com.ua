@@ -79,6 +79,7 @@ export class UserService {
 			include: {
 				student: {
 					select: {
+						id: true,
 						personFIO: true,
 						groupName: true
 					}

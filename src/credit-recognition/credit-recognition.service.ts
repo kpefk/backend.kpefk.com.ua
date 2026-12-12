@@ -5,7 +5,9 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 import {
+	ComponentType,
 	CreditRecognitionType,
+	CurriculumComponentType,
 	CurriculumSectionType,
 	GradeOrigin,
 	type NationalGrade,
@@ -31,6 +33,26 @@ import type {
 	CreditRecognitionDto,
 	CreditRecognitionItemDto
 } from './dto/credit-recognition-response.dto'
+
+/** Види компонентів, що є формою атестації (Наказ МОН № 510, розд. VII). */
+const ATTESTATION_TYPES: ReadonlySet<ComponentType> = new Set([
+	ComponentType.QUALIFICATION_EXAM,
+	ComponentType.STATE_EXAM,
+	ComponentType.QUALIFICATION_WORK_DEFENSE,
+	ComponentType.DIPLOMA_PROJECT
+])
+
+export function isAttestation(component: {
+	componentKind: CurriculumComponentType
+	componentType: ComponentType
+	section: { sectionType: CurriculumSectionType }
+}): boolean {
+	return (
+		component.section.sectionType === CurriculumSectionType.ATTESTATION ||
+		component.componentKind === CurriculumComponentType.ATTESTATION ||
+		ATTESTATION_TYPES.has(component.componentType)
+	)
+}
 
 /**
  * Наказ МОН № 130 (Порядок визнання результатів неформальної/інформальної освіти):
@@ -335,6 +357,8 @@ export class CreditRecognitionService {
 				component: {
 					select: {
 						name: true,
+						componentKind: true,
+						componentType: true,
 						section: {
 							select: {
 								sectionType: true,
@@ -363,11 +387,10 @@ export class CreditRecognitionService {
 			}
 		})
 
-		const attestation = terms.find(
-			t =>
-				t.component.section.sectionType ===
-				CurriculumSectionType.ATTESTATION
-		)
+		// Атестацію визначаємо не лише за розділом: імпортовані плани інших
+		// закладів кладуть кваліфікаційний іспит чи захист у розділ професійної
+		// підготовки або практики, і перевірка за sectionType їх пропускала.
+		const attestation = terms.find(t => isAttestation(t.component))
 		if (attestation) {
 			throw new BadRequestException(
 				`«${attestation.component.name}» — атестація: результати неформальної освіти не звільняють від атестації (Наказ МОН № 130).`

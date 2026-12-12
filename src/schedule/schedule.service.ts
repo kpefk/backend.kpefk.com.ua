@@ -1481,6 +1481,20 @@ export class ScheduleService {
 			)
 		}
 
+		// Без цієї перевірки, напр., період дії «семестру 1» для групи 2 курсу
+		// (РНП — семестри 3, 4) мовчки створював порожній розклад, якого
+		// генератор ніколи не заповнить.
+		const wc = await this.prisma.workingCurriculum.findUnique({
+			where: { id: workingCurriculumId },
+			select: { semesterNumbers: true }
+		})
+		if (!wc?.semesterNumbers.includes(semesterNumber)) {
+			throw new BadRequestException(
+				`Семестр ${semesterNumber} не входить до робочого навчального плану групи на ${academicYear} ` +
+					`(семестри: ${wc?.semesterNumbers.join(', ') ?? '—'}).`
+			)
+		}
+
 		const created = await this.prisma.schedule.create({
 			data: {
 				groupId,
