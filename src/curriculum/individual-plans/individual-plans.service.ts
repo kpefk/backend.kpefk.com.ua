@@ -128,6 +128,13 @@ export class IndividualPlansService {
 			where: { id: dto.studentId }
 		})
 		if (!student) throw new NotFoundException('Студента не знайдено.')
+		// Після переведення на курс призначення плану йде за когортою в нову
+		// групу; ІНП за чужим призначенням дав би здобувачу план іншого набору.
+		if (student.groupId !== assignment.groupId) {
+			throw new BadRequestException(
+				'Здобувач не належить до групи, якій призначено цей навчальний план.'
+			)
+		}
 
 		// До ІНП року потрапляють лише ВК семестрів цього навчального року.
 		const yearSemesters = semestersForAcademicYear(
@@ -195,6 +202,11 @@ export class IndividualPlansService {
 			throw new NotFoundException(
 				'Призначення групи до плану не знайдено.'
 			)
+		if (assignment.groupId !== groupId) {
+			throw new BadRequestException(
+				'Це призначення навчального плану належить іншій групі.'
+			)
+		}
 
 		const students = await this.prisma.student.findMany({
 			where: { groupId } as never,

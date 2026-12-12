@@ -441,7 +441,7 @@ export class EdboSyncService {
 		const groupsResult =
 			await this.groupsService.syncFromStudents(studentsSnapshot)
 		this.logger.log(
-			`Groups sync done: total=${groupsResult.total}, new=${groupsResult.created}, moves=${groupsResult.moves}, archived=${groupsResult.archived}, reactivated=${groupsResult.reactivated}`
+			`Groups sync done: total=${groupsResult.total}, new=${groupsResult.created}, moves=${groupsResult.moves}, cohorts=${groupsResult.cohortsCarried}, archived=${groupsResult.archived}, reactivated=${groupsResult.reactivated}`
 		)
 
 		// Оновлюємо lastSyncDate тільки після повністю успішного завершення.
