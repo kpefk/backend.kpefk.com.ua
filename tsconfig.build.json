@@ -10,6 +10,7 @@
     "tmp",
     "**/*spec.ts",
     "prisma.config.ts",
-    "prisma"
+    "prisma",
+    "scripts"
   ]
 }
