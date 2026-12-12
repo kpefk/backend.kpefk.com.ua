@@ -16,7 +16,10 @@ import type {
 } from 'class-validator'
 import { ValidatorConstraint } from 'class-validator'
 
-import { isValidAcademicYear } from '../schedule.constants'
+import {
+	isValidAcademicYear,
+	SEMESTER_OF_YEAR_MESSAGE
+} from '../schedule.constants'
 
 /**
  * Query-параметри GET-ендпоінтів розкладу. Раніше вони приймались як сирі рядки
@@ -50,8 +53,8 @@ export class PeriodQueryDto extends AcademicYearQueryDto {
 	 */
 	@Type(() => Number)
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	semesterNumber!: number
 }
 

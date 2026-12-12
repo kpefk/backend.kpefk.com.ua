@@ -23,6 +23,8 @@ import {
 	ValidateIf
 } from 'class-validator'
 
+import { SEMESTER_OF_YEAR_MESSAGE } from '../schedule.constants'
+
 // ─── Shared refs ──────────────────────────────────────────────────────────────
 
 export class ScheduleTeacherRefDto {
@@ -435,8 +437,8 @@ export class GenerateScheduleDto {
 
 	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	semesterNumber!: number
 }
 
@@ -480,8 +482,8 @@ export class CreateScheduleEntryDto {
 
 	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	semesterNumber!: number
 
 	@IsInt()
@@ -668,8 +670,8 @@ export class SetHomeroomDto {
 
 	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	semesterNumber!: number
 
 	/** День тижня (1=Пн..5=Пт) або null, щоб прибрати виховну годину. */
@@ -693,8 +695,8 @@ export class SetSchedulePeriodDto {
 
 	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	semesterNumber!: number
 
 	/** `YYYY-MM-DD`; null разом із validTo — повернути типовий період. */
@@ -724,8 +726,8 @@ export class CopyScheduleDto {
 
 	/** Семестр навчального року: 1 = осінній, 2 = весняний. */
 	@IsInt()
-	@Min(1)
-	@Max(2)
+	@Min(1, { message: SEMESTER_OF_YEAR_MESSAGE })
+	@Max(2, { message: SEMESTER_OF_YEAR_MESSAGE })
 	toSemesterNumber!: number
 
 	/** Перезаписати існуючі заняття призначення (інакше — помилка, якщо не порожній). */

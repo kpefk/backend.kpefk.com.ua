@@ -757,7 +757,13 @@ export class EdboSyncService {
 				// ── Інкрементальний skip ───────────────────────────────────
 				if (thresholdDate && record.dateLastChange) {
 					if (new Date(record.dateLastChange) <= thresholdDate) {
-						result.skipped++
+						// Незмінна картка: лише одноразово дописуємо ставку ЄДЕБО
+						// тим, кому її ще не переносили (без зайвих запитів до ЄДЕБО).
+						if (await this.backfillEdboStaffRate(record)) {
+							result.updated++
+						} else {
+							result.skipped++
+						}
 						continue
 					}
 				}
@@ -1311,6 +1317,19 @@ export class EdboSyncService {
 			edboStaffRate: this.mapStaffRate(r.staffRate),
 			modifyDate: r.dateLastChange ? new Date(r.dateLastChange) : null
 		}
+	}
+
+	/** Дописує edboStaffRate картці, де її ще немає; true — якщо дописано. */
+	private async backfillEdboStaffRate(
+		record: EdboStaffRecord
+	): Promise<boolean> {
+		const edboStaffRate = this.mapStaffRate(record.staffRate)
+		if (edboStaffRate === null) return false
+		const { count } = await this.prisma.teacher.updateMany({
+			where: { staffId: record.staffId, edboStaffRate: null },
+			data: { edboStaffRate }
+		})
+		return count > 0
 	}
 
 	/** staffRate ЄДЕБО → ставка; 0, відсутнє чи поза Decimal(3,2) — null. */

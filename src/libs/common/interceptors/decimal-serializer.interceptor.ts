@@ -49,7 +49,12 @@ function serializeDecimals(value: unknown): unknown {
 		typeof value === 'object' &&
 		!(value instanceof Date)
 	) {
-		const out: Record<string, unknown> = {}
+		// Прототип зберігаємо: інакше екземпляр класу (UserEntity тощо) став би
+		// звичайним об'єктом, і ClassSerializerInterceptor, що йде після, не
+		// застосував би @Exclude — у відповідь потрапляли б password і totpSecret.
+		const out = Object.create(
+			Object.getPrototypeOf(value) as object | null
+		) as Record<string, unknown>
 		for (const key of Object.keys(value)) {
 			out[key] = serializeDecimals(
 				(value as Record<string, unknown>)[key]

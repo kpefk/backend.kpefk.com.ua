@@ -155,3 +155,7 @@ export const LESSON_TYPE_LABELS: Record<string, string> = {
 	CONSULTATION: 'Консультація',
 	SPRS: 'СПРС'
 }
+
+/** Розклад говорить про семестр навчального року, а не наскрізний (3, 4…). */
+export const SEMESTER_OF_YEAR_MESSAGE =
+	'semesterNumber у розкладі — семестр навчального року: 1 (осінній) або 2 (весняний).'
