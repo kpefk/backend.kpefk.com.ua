@@ -4,7 +4,7 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import type { LessonType, WeekParity } from '@prisma/client'
+import type { ClassroomType, LessonType, WeekParity } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -25,6 +25,7 @@ import { ScheduleSettingsService } from './schedule-settings.service'
 import { toSnapshotEntries } from './schedule-snapshot'
 import { buildLessonDemand, type WorkloadTerm } from './schedule-workload'
 import {
+	LESSON_CLASSROOM_TYPES,
 	LESSON_TYPE_LABELS,
 	MAX_SLOTS_PER_DAY,
 	toShift,
@@ -44,6 +45,12 @@ import {
 import { ScheduleService } from './schedule.service'
 
 /** Одне під-заняття всередині юніта (для підгруп — окреме на підгрупу). */
+/** Аудиторія для підбору генератором: тип визначає, які заняття в ній можна ставити. */
+interface GeneratorClassroom {
+	id: string
+	type: ClassroomType | null
+}
+
 interface SubLesson {
 	subgroupNumber: number | null
 	teacherId: string | null
@@ -151,7 +158,7 @@ export class ScheduleGeneratorService {
 		)
 
 		const classrooms = await this.prisma.classroom.findMany({
-			select: { id: true },
+			select: { id: true, type: true },
 			orderBy: { number: 'asc' }
 		})
 		if (classrooms.length === 0) {
@@ -330,7 +337,7 @@ export class ScheduleGeneratorService {
 				groupBusy,
 				teacherBusy,
 				classroomBusy,
-				classrooms.map(c => c.id),
+				classrooms,
 				maxPairs,
 				ownShift
 			)
@@ -699,7 +706,7 @@ export class ScheduleGeneratorService {
 		groupBusy: Set<string>,
 		teacherBusy: Map<string, Set<string>>,
 		classroomBusy: Map<string, Set<string>>,
-		classroomIds: string[],
+		classrooms: GeneratorClassroom[],
 		maxPairs: number,
 		/** Зміна групи — входить у ключі зайнятості (Фаза 6). */
 		shift: number
@@ -753,9 +760,10 @@ export class ScheduleGeneratorService {
 
 						const assignments = this.assignClassrooms(
 							unit.subLessons.length,
+							unit.lessonType,
 							keys,
 							classroomBusy,
-							classroomIds
+							classrooms
 						)
 						if (!assignments) continue
 
@@ -767,25 +775,41 @@ export class ScheduleGeneratorService {
 		return null
 	}
 
-	/** Підбирає окрему вільну аудиторію на кожне під-заняття; null = не вистачило. */
+	/**
+	 * Підбирає окрему вільну аудиторію на кожне під-заняття — лише того типу,
+	 * що допускає вид заняття (LESSON_CLASSROOM_TYPES, ті самі правила, що й
+	 * конфлікт CLASSROOM_TYPE), у порядку переваги типів. Аудиторія без типу
+	 * підходить будь-якому заняттю. null — у цьому слоті відповідних вільних не
+	 * вистачило (шукаємо інший слот). Якщо аудиторій потрібного типу в коледжі
+	 * немає взагалі — заняття без аудиторії (з попередженням), а не в невідповідній.
+	 */
 	private assignClassrooms(
 		count: number,
+		lessonType: LessonType,
 		keys: string[],
 		classroomBusy: Map<string, Set<string>>,
-		classroomIds: string[]
+		classrooms: GeneratorClassroom[]
 	): { classroomId: string | null }[] | null {
-		if (classroomIds.length === 0) {
+		const allowed = LESSON_CLASSROOM_TYPES[lessonType] ?? []
+		const rank = (type: string | null): number =>
+			type === null || allowed.length === 0
+				? allowed.length
+				: allowed.indexOf(type)
+		const candidates = classrooms
+			.filter(c => rank(c.type) >= 0)
+			.sort((a, b) => rank(a.type) - rank(b.type))
+		if (candidates.length === 0) {
 			return Array.from({ length: count }, () => ({ classroomId: null }))
 		}
 		const chosen: string[] = []
 		for (let i = 0; i < count; i++) {
-			const free = classroomIds.find(
-				cid =>
-					!chosen.includes(cid) &&
-					this.isFree(classroomBusy.get(cid), keys)
+			const free = candidates.find(
+				c =>
+					!chosen.includes(c.id) &&
+					this.isFree(classroomBusy.get(c.id), keys)
 			)
 			if (!free) return null
-			chosen.push(free)
+			chosen.push(free.id)
 		}
 		return chosen.map(classroomId => ({ classroomId }))
 	}
