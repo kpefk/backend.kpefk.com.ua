@@ -4,6 +4,8 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 
+import { activeStudentWhere } from '@/libs/common/active-student'
+import { admissionBasisFromEdbo } from '@/libs/common/edbo-admission-basis'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { CreateGroupAssignmentDto } from './dto/create-group-assignment.dto'
@@ -83,7 +85,9 @@ export class GroupAssignmentsService {
 	 * Правила:
 	 * 1. Версія повинна бути опублікована.
 	 * 2. versionId повинен належати вказаному curriculumId.
-	 * 3. Якщо є активне призначення — автоматично закривається.
+	 * 3. Основа вступу плану має збігатися з «Вступ на основі» хоча б частини
+	 *    студентів групи (ЄДЕБО), якщо її відомо.
+	 * 4. Якщо є активне призначення — автоматично закривається.
 	 */
 	public async create(dto: CreateGroupAssignmentDto) {
 		await this.ensureGroupExists(dto.groupId)
@@ -103,6 +107,8 @@ export class GroupAssignmentsService {
 				'Версія не належить до вказаного навчального плану.'
 			)
 		}
+
+		await this.ensureAdmissionBasisMatches(dto.groupId, dto.curriculumId)
 
 		const effectiveFrom = new Date(dto.effectiveFrom)
 
@@ -161,6 +167,47 @@ export class GroupAssignmentsService {
 			})
 		])
 		return closed
+	}
+
+	/**
+	 * Не дає прив'язати групу, що вступила на основі 9 класів, до плану на
+	 * основі 11 класів і навпаки — плани різні за обсягом і тривалістю.
+	 * Перевірка лише коли ЄДЕБО дав основу вступу хоча б одному живому
+	 * студентові групи; змішана група проходить, якщо план відповідає комусь.
+	 */
+	private async ensureAdmissionBasisMatches(
+		groupId: string,
+		curriculumId: string
+	): Promise<void> {
+		const [curriculum, students] = await Promise.all([
+			this.prisma.curriculum.findUnique({
+				where: { id: curriculumId },
+				select: { admissionBasis: true }
+			}),
+			this.prisma.student.findMany({
+				where: { groupId, ...activeStudentWhere() },
+				select: { baseQualificationName: true },
+				distinct: ['baseQualificationName']
+			})
+		])
+		if (!curriculum) {
+			throw new NotFoundException('Навчальний план не знайдено.')
+		}
+
+		const groupBases = new Set(
+			students
+				.map(s => admissionBasisFromEdbo(s.baseQualificationName))
+				.filter(b => b !== null)
+		)
+		if (groupBases.size > 0 && !groupBases.has(curriculum.admissionBasis)) {
+			const names = students
+				.map(s => s.baseQualificationName)
+				.filter(n => n !== null)
+				.join(', ')
+			throw new BadRequestException(
+				`Основа вступу плану не відповідає групі: за ЄДЕБО студенти вступили на основі «${names}».`
+			)
+		}
 	}
 
 	private async ensureGroupExists(groupId: string) {

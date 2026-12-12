@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client'
+
 /**
  * Куди перейшла когорта навчального плану.
  *
@@ -40,4 +42,30 @@ export function decideCohortTarget(
 export function promotionAcademicYear(date: Date): string {
 	const y = date.getUTCFullYear()
 	return date.getUTCMonth() >= 6 ? `${y}-${y + 1}` : `${y - 1}-${y}`
+}
+
+/**
+ * Студенти когорти з роком вступу `entryYear`.
+ *
+ * Основний ключ — `licenseYear` (рік ліцензійних обсягів ЄДЕБО): поновлені й
+ * переведені з інших закладів займають місце в ліцензії року вступу когорти,
+ * до якої приєднались, тоді як `educationDateBegin` у них — дата їхньої
+ * власної картки. Рік початку навчання лишається запасним ключем для карток
+ * без `licenseYear`.
+ */
+export function cohortEntryYearWhere(
+	entryYear: number
+): Prisma.StudentWhereInput {
+	return {
+		OR: [
+			{ licenseYear: entryYear },
+			{
+				licenseYear: null,
+				educationDateBegin: {
+					gte: new Date(Date.UTC(entryYear, 0, 1)),
+					lt: new Date(Date.UTC(entryYear + 1, 0, 1))
+				}
+			}
+		]
+	}
 }

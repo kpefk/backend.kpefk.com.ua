@@ -146,6 +146,7 @@ model Student {
   dateBegin                DateTime? @map("date_begin")
   dateEnd                  DateTime? @map("date_end")
   historyTypeId            Int       @map("history_type_id")
+  historyTypeName          String?   @map("history_type_name") // Назва статусу навчання
 
   // Персональні дані
   personFIO     String    @map("person_fio") // ПІБ
@@ -170,6 +171,14 @@ model Student {
   universityStudyProgramId       Int?      @map("university_study_program_id") // Освітня програма (Id)
   studyProgramName               String?   @map("study_program_name") // Освітня програма (назва)
   professionInfo                 String?   @map("profession_info") // Кваліфікація
+  baseQualificationName          String?   @map("base_qualification_name") // Вступ на основі (9 / 11 класів, КР, ФМБ…)
+  specializationName             String?   @map("specialization_name") // Спеціалізація
+  eduProgramChooseDate           DateTime? @map("edu_program_choose_date") // Дата вибору освітньої програми
+  isLegalEntityPayment           Boolean?  @map("is_legal_entity_payment") // Контракт за кошти юридичної особи
+  budgetYear                     Int?      @map("budget_year") // Рік бюджету
+  enrollInfo                     String?   @map("enroll_info") // Наказ про зарахування (номер, дата)
+  orderOfEnrollmentId            Int?      @map("order_of_enrollment_id") // Id наказу про зарахування в ЄДЕБО
+  sourceTypeName                 String?   @map("source_type_name") // Спосіб створення картки
   courseId                       Int?      @map("course_id") // Курс (Id)
   courseName                     String?   @map("course_name") // Курс (назва)
   groupName                      String?   @map("group_name") // Назва групи (з ЄДЕБО, для порівняння)
@@ -206,10 +215,13 @@ model Student {
   corporateEmail String? @unique @map("corporate_email") // Згенерована корпоративна пошта
 
   // Службові поля
-  createdAt  DateTime  @default(now()) @map("created_at")
-  modifyDate DateTime? @map("modify_date") // Дата останнього редагування в ЄДЕБО
+  createdAt             DateTime  @default(now()) @map("created_at")
+  modifyDate            DateTime? @map("modify_date") // Дата останнього редагування в ЄДЕБО
+  // Коли історію статусів картки востаннє перечитано з ЄДЕБО (null — ще ні)
+  statusHistorySyncedAt DateTime? @map("status_history_synced_at")
 
-  groupHistory StudentGroupHistory[]
+  groupHistory  StudentGroupHistory[]
+  statusHistory StudentEducationStatus[]
 
   // Curriculum domain (back-relations — no new columns)
   individualPlans       StudentIndividualPlan[]
@@ -287,6 +299,40 @@ model Group {
 }
 
 /// Хронологія переміщень студента між групами
+/// Історія статусів картки здобувача в ЄДЕБО (POST /api/studentEducations/history/list):
+/// зарахування, переведення, академвідпустки, відрахування, поновлення.
+/// Дзеркало реєстру: перечитується цілком, записи, видалені в ЄДЕБО, прибираються.
+model StudentEducationStatus {
+  id String @id @default(uuid())
+
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  educationHistoryId Int @unique @map("education_history_id") // Код запису історії в ЄДЕБО
+
+  historyTypeId          Int       @map("history_type_id")
+  historyTypeName        String?   @map("history_type_name")
+  dateBegin              DateTime? @map("date_begin") // Статус діє з
+  dateEnd                DateTime? @map("date_end") // Статус діє по
+  isBlocked              Boolean   @default(false) @map("is_blocked")
+  educationFormName      String?   @map("education_form_name")
+  paymentTypeName        String?   @map("payment_type_name")
+  specialityName         String?   @map("speciality_name")
+  studyProgramName       String?   @map("study_program_name")
+  cancelEducationTypeId  Int?      @map("cancel_education_type_id") // Код причини відрахування
+  expelEducationTypeName String?   @map("expel_education_type_name")
+  academicLeaveTypeId    Int?      @map("academic_leave_type_id")
+  academicLeaveTypeName  String?   @map("academic_leave_type_name")
+  description            String? // Коментар до статусу
+  reinstatementReason    String?   @map("reinstatement_reason") // Підстава поновлення
+  modifyDate             DateTime? @map("modify_date")
+
+  syncedAt DateTime @default(now()) @updatedAt @map("synced_at")
+
+  @@index([studentId, dateBegin])
+  @@map("student_education_statuses")
+}
+
 model StudentGroupHistory {
   id String @id @default(uuid())
 

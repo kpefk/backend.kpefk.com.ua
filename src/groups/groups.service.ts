@@ -4,12 +4,16 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { GroupChangeReason } from '@prisma/client'
+import { GroupChangeReason, Prisma } from '@prisma/client'
 
 import { GoogleWorkspaceService } from '@/libs/google-workspace/google-workspace.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
-import { decideCohortTarget, promotionAcademicYear } from './cohort-transfer'
+import {
+	cohortEntryYearWhere,
+	decideCohortTarget,
+	promotionAcademicYear
+} from './cohort-transfer'
 import { AssignCuratorDto } from './dto/assign-curator.dto'
 import {
 	restoreSuffixFromKnownGroups,
@@ -65,6 +69,10 @@ async function buildGroupMeta(
 	qualificationGroupName: string | null
 	fullSpecialityName: string | null
 	studyProgramName: string | null
+	/** Вступ на основі (ЄДЕБО) — визначає, який навчальний план потрібен групі */
+	baseQualificationName: string | null
+	/** Рік ліцензійних обсягів — рік вступу когорти */
+	licenseYear: number | null
 	studentsCount: number
 	modifyDate: Date | null
 }> {
@@ -79,6 +87,8 @@ async function buildGroupMeta(
 				qualificationGroupName: true,
 				fullSpecialityName: true,
 				studyProgramName: true,
+				baseQualificationName: true,
+				licenseYear: true,
 				modifyDate: true
 			},
 			orderBy: { createdAt: 'asc' }
@@ -95,6 +105,8 @@ async function buildGroupMeta(
 		qualificationGroupName: representative?.qualificationGroupName ?? null,
 		fullSpecialityName: representative?.fullSpecialityName ?? null,
 		studyProgramName: representative?.studyProgramName ?? null,
+		baseQualificationName: representative?.baseQualificationName ?? null,
+		licenseYear: representative?.licenseYear ?? null,
 		studentsCount,
 		modifyDate: representative?.modifyDate ?? null
 	}
@@ -648,13 +660,17 @@ export class GroupsService {
 		entryYear: number,
 		now: Date
 	): Promise<string | null> {
-		const cohort = {
-			educationDateBegin: {
-				gte: new Date(Date.UTC(entryYear, 0, 1)),
-				lt: new Date(Date.UTC(entryYear + 1, 0, 1))
-			},
+		const cohort: Prisma.StudentWhereInput = {
 			expelEducationTypeName: null,
-			OR: [{ educationDateEnd: null }, { educationDateEnd: { gte: now } }]
+			AND: [
+				cohortEntryYearWhere(entryYear),
+				{
+					OR: [
+						{ educationDateEnd: null },
+						{ educationDateEnd: { gte: now } }
+					]
+				}
+			]
 		}
 		const [inGroup, moved] = await Promise.all([
 			this.prisma.student.count({ where: { ...cohort, groupId } }),

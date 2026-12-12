@@ -371,6 +371,7 @@ EDBO (ЄДЕБО) is the national education registry. This backend synchronizes 
 
 **What is synchronized:**
 - `Student` records — from `/api/studentEducations/list` using `modifyDate` for incremental sync. Contingent = `historyFilterId` 1 (studying) + 2 (suspended: academic/maternity leave). Local students missing from both lists are re-read one by one by `educationId` with `historyFilterId: -1`, so expulsion (status 110, `expelEducationTypeName`, effective date in `dateBegin`) and graduation (100/101) reach the database
+- Student status history — from `/api/studentEducations/history/list` into `StudentEducationStatus`: re-read for new/changed cards and departed ones, plus a backfill of up to 200 cards per run for cards never read
 - `Teacher` records — from `/api/university/staff/list` using `dateLastChange` for incremental sync
 - Student documents (RNOKPP, passport, student ticket) — backfilled separately for records missing them
 - Educational programs — from `/api/universityStudyPrograms/list` with accreditation data
@@ -658,7 +659,7 @@ bunx prisma studio
 | Setup | `/setup/` | First administrator on an empty database (public) |
 | Users | `/users/` | Profile, password and email change |
 | Admin | `/admin/` | User management, dashboard statistics |
-| Students | `/students/` | Student list, details, corporate email |
+| Students | `/students/` | Student list, details, ЄДЕБО status history (`GET /students/:id/status-history`), corporate email |
 | Staff | `/staff/` | Teachers, qualification upgrades, attestations, public profiles |
 | Attestations | `/attestations/` | Attestation tracker |
 | Groups | `/groups/` | Groups, curator assignment |

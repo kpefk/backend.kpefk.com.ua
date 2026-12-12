@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common'
-import { Prisma, Student } from '@prisma/client'
+import { Prisma, Student, StudentEducationStatus } from '@prisma/client'
 
 import {
 	GoogleWorkspaceService,
@@ -75,6 +75,21 @@ export class StudentService {
 		const student = await this.prisma.student.findUnique({ where: { id } })
 		if (!student) throw new NotFoundException('Студента не знайдено.')
 		return student
+	}
+
+	/**
+	 * Історія статусів картки з ЄДЕБО (зарахування, переведення,
+	 * академвідпустки, відрахування, поновлення) — від найновішого.
+	 * Наповнюється синхронізацією; порожній масив — історію ще не дочитано.
+	 */
+	public async findStatusHistory(
+		id: string
+	): Promise<StudentEducationStatus[]> {
+		await this.findById(id)
+		return this.prisma.studentEducationStatus.findMany({
+			where: { studentId: id },
+			orderBy: [{ dateBegin: 'desc' }, { educationHistoryId: 'desc' }]
+		})
 	}
 
 	/**

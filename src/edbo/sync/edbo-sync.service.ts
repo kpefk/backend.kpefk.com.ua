@@ -99,6 +99,28 @@ interface EdboStaffRecord {
 	personMiddleName: string | null
 }
 
+/** Запис історії картки: POST /api/studentEducations/history/list */
+interface EdboStudentHistoryRecord {
+	educationId: number
+	educationHistoryId: number
+	isBlocked: boolean | null
+	historyTypeId: number
+	personEducationHistoryTypeName: string | null
+	dateBegin: string | null
+	dateEnd: string | null
+	educationFormName: string | null
+	personEducationPaymentTypeName: string | null
+	specialityName: string | null
+	studyProgramName: string | null
+	cancelEducationTypeId: number | null
+	expelEducationTypeName: string | null
+	academicLeaveTypeId: number | null
+	academicLeaveTypeName: string | null
+	description: string | null
+	reinstatementReason: string | null
+	modifyDate: string | null
+}
+
 // ── Параметри запитів ─────────────────────────────────────────────
 
 interface EdboStudentListParams {
@@ -196,6 +218,12 @@ export interface UniversitySyncResult {
 
 /** Фіксований розмір сторінки для /api/studentEducations/list */
 const STUDENT_PAGE_SIZE = 1000
+
+/**
+ * Скільки карток без історії статусів дочитувати за один sync (1 HTTP-запит
+ * на картку). Перший прохід по всьому контингенту розтягується на кілька ночей.
+ */
+const STATUS_HISTORY_BACKFILL_LIMIT = 200
 
 /** Освітній ступінь контингенту коледжу: 9 = фаховий молодший бакалавр */
 const STUDENT_QUALIFICATION_GROUP_ID = 9
@@ -407,6 +435,12 @@ export class EdboSyncService {
 		}
 
 		result.departed = await this.reconcileDepartedStudents(seenEducationIds)
+		const historyBackfilled = await this.backfillStatusHistory()
+		if (historyBackfilled > 0) {
+			this.logger.log(
+				`Status history backfilled for ${historyBackfilled} students`
+			)
+		}
 
 		this.logger.log(
 			`Students sync done: total=${result.total}, created=${result.created}, updated=${result.updated}, skipped=${result.skipped}, departed=${result.departed}`
@@ -483,18 +517,122 @@ export class EdboSyncService {
 			...this.extractDocumentFields(documents)
 		}
 
+		let studentId: string
 		if (existing) {
 			await this.prisma.student.update({
 				where: { id: existing.id },
 				data: dataWithDocuments
 			})
+			studentId = existing.id
 			result.updated++
 		} else {
-			await this.prisma.student.create({
-				data: { ...dataWithDocuments, userId: undefined }
+			const created = await this.prisma.student.create({
+				data: { ...dataWithDocuments, userId: undefined },
+				select: { id: true }
 			})
+			studentId = created.id
 			result.created++
 		}
+
+		// Картка нова або змінилась — її історія статусів теж могла змінитись.
+		await this.syncStatusHistory(studentId, record.educationId)
+	}
+
+	/**
+	 * Перечитує історію статусів картки з ЄДЕБО (1 HTTP-запит) і дзеркалить
+	 * її в `StudentEducationStatus`: upsert за `educationHistoryId`, записи,
+	 * яких у ЄДЕБО вже немає (видалені помилкові статуси), прибираються.
+	 *
+	 * Помилка не валить sync студентів: історія — допоміжні дані, а
+	 * `statusHistorySyncedAt` лишається старим, тож картку буде дочитано пізніше.
+	 */
+	private async syncStatusHistory(
+		studentId: string,
+		educationId: number
+	): Promise<boolean> {
+		let records: EdboStudentHistoryRecord[]
+		try {
+			records =
+				(await this.edboService.post<EdboStudentHistoryRecord[]>(
+					'/api/studentEducations/history/list',
+					{ educationId }
+				)) ?? []
+		} catch (error) {
+			this.logger.warn(
+				`Історію статусів картки ${educationId} не отримано: ${error instanceof Error ? error.message : String(error)}`
+			)
+			return false
+		}
+
+		const toDate = (v: string | null | undefined): Date | null =>
+			v ? new Date(v) : null
+
+		await this.prisma.$transaction([
+			this.prisma.studentEducationStatus.deleteMany({
+				where: {
+					studentId,
+					educationHistoryId: {
+						notIn: records.map(r => r.educationHistoryId)
+					}
+				}
+			}),
+			...records.map(r => {
+				const data = {
+					studentId,
+					historyTypeId: r.historyTypeId,
+					historyTypeName: r.personEducationHistoryTypeName ?? null,
+					dateBegin: toDate(r.dateBegin),
+					dateEnd: toDate(r.dateEnd),
+					isBlocked: r.isBlocked ?? false,
+					educationFormName: r.educationFormName ?? null,
+					paymentTypeName: r.personEducationPaymentTypeName ?? null,
+					specialityName: r.specialityName ?? null,
+					studyProgramName: r.studyProgramName ?? null,
+					cancelEducationTypeId: r.cancelEducationTypeId ?? null,
+					expelEducationTypeName: r.expelEducationTypeName ?? null,
+					academicLeaveTypeId: r.academicLeaveTypeId ?? null,
+					academicLeaveTypeName: r.academicLeaveTypeName ?? null,
+					description: r.description ?? null,
+					reinstatementReason: r.reinstatementReason ?? null,
+					modifyDate: toDate(r.modifyDate)
+				}
+				return this.prisma.studentEducationStatus.upsert({
+					where: { educationHistoryId: r.educationHistoryId },
+					create: {
+						educationHistoryId: r.educationHistoryId,
+						...data
+					},
+					update: data
+				})
+			}),
+			this.prisma.student.update({
+				where: { id: studentId },
+				data: { statusHistorySyncedAt: new Date() }
+			})
+		])
+		return true
+	}
+
+	/**
+	 * Дочитує історію статусів карток, для яких її ще не отримано (перший
+	 * запуск після появи таблиці, нові поля). Обмежено
+	 * `STATUS_HISTORY_BACKFILL_LIMIT` запитами за sync.
+	 */
+	private async backfillStatusHistory(): Promise<number> {
+		const pending = await this.prisma.student.findMany({
+			where: {
+				universityId: this.universityId,
+				statusHistorySyncedAt: null
+			},
+			select: { id: true, educationId: true },
+			orderBy: { createdAt: 'asc' },
+			take: STATUS_HISTORY_BACKFILL_LIMIT
+		})
+		let synced = 0
+		for (const s of pending) {
+			if (await this.syncStatusHistory(s.id, s.educationId)) synced++
+		}
+		return synced
 	}
 
 	/**
@@ -564,6 +702,7 @@ export class EdboSyncService {
 				where: { id: student.id },
 				data: this.mapStudentData(record)
 			})
+			await this.syncStatusHistory(student.id, record.educationId)
 			updated++
 
 			if (!hasLeftEducation(record.historyTypeId)) {
@@ -1075,6 +1214,7 @@ export class EdboSyncService {
 			dateBegin: r.dateBegin ? new Date(r.dateBegin) : null,
 			dateEnd: r.dateEnd ? new Date(r.dateEnd) : null,
 			historyTypeId: r.historyTypeId,
+			historyTypeName: r.personEducationHistoryTypeName ?? null,
 			personFIO: r.personFIO,
 			birthday: r.birthday ? new Date(r.birthday) : null,
 			personSexName: r.personSexName,
@@ -1101,6 +1241,16 @@ export class EdboSyncService {
 			universityStudyProgramId: r.universityStudyProgramId,
 			studyProgramName: r.studyProgramName,
 			professionInfo: r.professionInfo,
+			baseQualificationName: r.baseQualificationName ?? null,
+			specializationName: r.specializationName ?? null,
+			eduProgramChooseDate: r.eduProgramChooseDate
+				? new Date(r.eduProgramChooseDate)
+				: null,
+			isLegalEntityPayment: r.isLegalEntityPayment ?? null,
+			budgetYear: r.budgetYear ?? null,
+			enrollInfo: r.enrollInfo ?? null,
+			orderOfEnrollmentId: r.orderOfEnrollmentId ?? null,
+			sourceTypeName: r.sourceTypeName ?? null,
 			courseId: r.courseId,
 			courseName: r.courseName,
 			groupName: r.groupName,

@@ -15,7 +15,7 @@ import {
 	ApiResponse,
 	ApiTags
 } from '@nestjs/swagger'
-import { Student, UserRole } from '@prisma/client'
+import { Student, StudentEducationStatus, UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { ProvisionResult } from '@/libs/google-workspace/google-workspace.service'
@@ -60,6 +60,20 @@ export class StudentController {
 	@HttpCode(HttpStatus.OK)
 	public async findById(@Param('id') id: string): Promise<Student> {
 		return this.studentService.findById(id)
+	}
+
+	@ApiOperation({
+		summary: 'Історія статусів навчання студента з ЄДЕБО (від найновішого)'
+	})
+	@ApiParam({ name: 'id', description: 'UUID студента' })
+	@ApiResponse({ status: 200, description: 'Записи історії статусів' })
+	@ApiResponse({ status: 404, description: 'Студента не знайдено' })
+	@Get(':id/status-history')
+	@HttpCode(HttpStatus.OK)
+	public async findStatusHistory(
+		@Param('id') id: string
+	): Promise<StudentEducationStatus[]> {
+		return this.studentService.findStatusHistory(id)
 	}
 
 	@ApiOperation({
