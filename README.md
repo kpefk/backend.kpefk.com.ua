@@ -370,7 +370,7 @@ The curriculum domain is the backbone of academic planning:
 EDBO (ЄДЕБО) is the national education registry. This backend synchronizes student and teacher records from it.
 
 **What is synchronized:**
-- `Student` records — from `/api/studentEducations/list` using `modifyDate` for incremental sync
+- `Student` records — from `/api/studentEducations/list` using `modifyDate` for incremental sync. Contingent = `historyFilterId` 1 (studying) + 2 (suspended: academic/maternity leave). Local students missing from both lists are re-read one by one by `educationId` with `historyFilterId: -1`, so expulsion (status 110, `expelEducationTypeName`, effective date in `dateBegin`) and graduation (100/101) reach the database
 - `Teacher` records — from `/api/university/staff/list` using `dateLastChange` for incremental sync
 - Student documents (RNOKPP, passport, student ticket) — backfilled separately for records missing them
 - Educational programs — from `/api/universityStudyPrograms/list` with accreditation data

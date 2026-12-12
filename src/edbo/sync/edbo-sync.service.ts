@@ -9,6 +9,11 @@ import {
 	EdboStudentRecord
 } from '@/edbo/core/edbo.service'
 import { GroupsService } from '@/groups/groups.service'
+import {
+	EDBO_HISTORY_FILTER,
+	EDBO_LEFT_STATUSES,
+	hasLeftEducation
+} from '@/libs/common/edbo-education-status'
 import { PrismaService } from '@/prisma/prisma.service'
 import { parseCoursesInfo } from '@/staff/courses-info-parser'
 import {
@@ -100,6 +105,8 @@ interface EdboStudentListParams {
 	universityId: number
 	qualificationGroupId?: number
 	historyFilterId: number
+	/** Додатковий фільтр: код картки */
+	educationId?: number
 	pageNo: number
 	pageSize: number
 }
@@ -174,6 +181,11 @@ export interface SyncResult {
 	total: number
 }
 
+export interface StudentSyncResult extends SyncResult {
+	/** Карток, що вибули з контингенту (відрахування/випуск), стан яких оновлено */
+	departed: number
+}
+
 export interface UniversitySyncResult {
 	universityId: number
 	name: string | null
@@ -184,6 +196,9 @@ export interface UniversitySyncResult {
 
 /** Фіксований розмір сторінки для /api/studentEducations/list */
 const STUDENT_PAGE_SIZE = 1000
+
+/** Освітній ступінь контингенту коледжу: 9 = фаховий молодший бакалавр */
+const STUDENT_QUALIFICATION_GROUP_ID = 9
 
 /** Розмір сторінки для /api/university/staff/list */
 const STAFF_PAGE_SIZE = 100
@@ -230,7 +245,7 @@ export class EdboSyncService {
 		if (students.status === 'fulfilled') {
 			const r = students.value
 			this.logger.log(
-				`Students: created=${r.created} updated=${r.updated} skipped=${r.skipped} total=${r.total}`
+				`Students: created=${r.created} updated=${r.updated} skipped=${r.skipped} total=${r.total} departed=${r.departed}`
 			)
 		} else {
 			this.logger.error('Students sync failed', students.reason)
@@ -318,19 +333,29 @@ export class EdboSyncService {
 	/**
 	 * Синхронізує студентів з ЄДЕБО з підтримкою інкрементального оновлення.
 	 *
+	 * Контингент — картки зі статусами «навчаються» (`historyFilterId` 1) і
+	 * «призупинено» (2: академ./декретна відпустка). Картки, що вибули
+	 * (відраховані — 110, завершили — 100/101), у цих фільтрах уже не
+	 * повертаються, тому після основного проходу виконується звірка вибулих
+	 * (див. `reconcileDepartedStudents`).
+	 *
 	 * Інкрементальна логіка:
 	 * - Читає `students_last_sync_at` з таблиці sync_state
-	 * - Записи, у яких `modifyDate` відсутній або `modifyDate <= (lastSyncDate - 10хв)`, пропускаються
-	 * - При пропуску не виконуються ні UPDATE у БД, ні виклик `getPersonDocumentsSync()`
+	 * - Записи, у яких `modifyDate <= (lastSyncDate - 10хв)`, оновлюються без
+	 *   виклику `getPersonDocumentsSync()`
 	 * - `students_last_sync_at` оновлюється лише після повністю успішного завершення
 	 * - При помилці дата не оновлюється — наступний запуск повторить обробку
 	 *
+	 * HTTP-навантаження: сторінки двох фільтрів (зазвичай по одній) + по
+	 * одному запиту на кожну картку, що вибула з контингенту з часу
+	 * попереднього sync. Після звірки картка отримує фінальний статус і більше
+	 * не запитується.
+	 *
 	 * @param fromDate — опціональний ручний override дати (для адмін-панелі)
 	 */
-	public async syncStudents(fromDate?: string): Promise<SyncResult> {
+	public async syncStudents(fromDate?: string): Promise<StudentSyncResult> {
 		this.logger.log('Syncing students from ЄДЕБО...')
 
-		// Визначаємо поріг для інкрементальної sync
 		// Зберігаємо час початку обробки — це буде нова lastSyncDate після успіху
 		const syncStartedAt = new Date()
 		const thresholdDate = this.resolveThreshold(
@@ -338,92 +363,53 @@ export class EdboSyncService {
 			await this.syncStateService.getDate(SYNC_KEYS.STUDENTS)
 		)
 
-		const result: SyncResult = {
+		const result: StudentSyncResult = {
 			created: 0,
 			updated: 0,
 			skipped: 0,
-			total: 0
+			total: 0,
+			departed: 0
 		}
-		let pageNo = 0
+		const seenEducationIds = new Set<number>()
 
-		while (true) {
-			const records = await this.edboService.post<EdboStudentRecord[]>(
-				'/api/studentEducations/list',
-				{
+		for (const historyFilterId of [
+			EDBO_HISTORY_FILTER.STUDYING,
+			EDBO_HISTORY_FILTER.SUSPENDED
+		]) {
+			let pageNo = 0
+			while (true) {
+				const records = await this.edboService.post<
+					EdboStudentRecord[]
+				>('/api/studentEducations/list', {
 					universityId: this.universityId,
-					qualificationGroupId: 9, // 9 = Фаховий молодший бакалавр
-					historyFilterId: 1, // 1 = навчаються
+					qualificationGroupId: STUDENT_QUALIFICATION_GROUP_ID,
+					historyFilterId,
 					pageNo,
 					pageSize: STUDENT_PAGE_SIZE
-				} satisfies EdboStudentListParams
-			)
+				} satisfies EdboStudentListParams)
 
-			if (!records?.length) break
+				if (!records?.length) break
 
-			for (const record of records) {
-				const existing = await this.prisma.student.findFirst({
-					where: {
-						personId: record.personId,
-						universityId: this.universityId
-					}
-				})
-
-				const studentData = this.mapStudentData(record)
-
-				// Core-поля (курс/група/статус) оновлюємо завжди — ЄДЕБО змінює їх (курс за
-				// календарем, випуск/переведення) без зміни modifyDate. Дорогий fetch документів
-				// робимо лише для нових або змінених записів.
-				if (
-					existing &&
-					thresholdDate &&
-					record.modifyDate &&
-					new Date(record.modifyDate) <= thresholdDate
-				) {
-					await this.prisma.student.update({
-						where: { id: existing.id },
-						data: studentData
-					})
-					result.updated++
-					result.skipped++
-					continue
+				for (const record of records) {
+					seenEducationIds.add(record.educationId)
+					await this.upsertStudentRecord(
+						record,
+						thresholdDate,
+						result
+					)
 				}
 
-				// 1. Отримуємо документи студента
-				const documents = await this.edboService.getPersonDocumentsSync(
-					record.personCodeU
-				)
+				result.total += records.length
 
-				// 2. Витягуємо конкретні типи документів
-				const documentData = this.extractDocumentFields(documents)
-
-				// 3. Об'єднуємо дані студента з документами
-				const dataWithDocuments = {
-					...studentData,
-					...documentData
-				}
-
-				if (existing) {
-					await this.prisma.student.update({
-						where: { id: existing.id },
-						data: dataWithDocuments
-					})
-					result.updated++
-				} else {
-					await this.prisma.student.create({
-						data: { ...dataWithDocuments, userId: undefined }
-					})
-					result.created++
-				}
+				if (records.length < STUDENT_PAGE_SIZE) break
+				pageNo++
 			}
-
-			result.total += records.length
-
-			if (records.length < STUDENT_PAGE_SIZE) break
-			pageNo++
 		}
 
+		result.departed = await this.reconcileDepartedStudents(seenEducationIds)
+
 		this.logger.log(
-			`Students sync done: total=${result.total}, created=${result.created}, updated=${result.updated}, skipped=${result.skipped}`
+			`Students sync done: total=${result.total}, created=${result.created}, updated=${result.updated}, skipped=${result.skipped}, departed=${result.departed}`
 		)
 
 		// Синхронізуємо групи на основі оновленого знімку студентів
@@ -450,6 +436,144 @@ export class EdboSyncService {
 		await this.syncStateService.setDate(SYNC_KEYS.STUDENTS, syncStartedAt)
 
 		return result
+	}
+
+	/**
+	 * Записує одну картку контингенту: створює студента або оновлює наявного.
+	 *
+	 * Core-поля (курс/група/статус) оновлюємо завжди — ЄДЕБО змінює їх (курс за
+	 * календарем, випуск/переведення) без зміни modifyDate. Дорогий fetch
+	 * документів робимо лише для нових або змінених записів.
+	 */
+	private async upsertStudentRecord(
+		record: EdboStudentRecord,
+		thresholdDate: Date | null,
+		result: SyncResult
+	): Promise<void> {
+		const existing = await this.prisma.student.findFirst({
+			where: {
+				personId: record.personId,
+				universityId: this.universityId
+			},
+			select: { id: true }
+		})
+
+		const studentData = this.mapStudentData(record)
+
+		if (
+			existing &&
+			thresholdDate &&
+			record.modifyDate &&
+			new Date(record.modifyDate) <= thresholdDate
+		) {
+			await this.prisma.student.update({
+				where: { id: existing.id },
+				data: studentData
+			})
+			result.updated++
+			result.skipped++
+			return
+		}
+
+		const documents = await this.edboService.getPersonDocumentsSync(
+			record.personCodeU
+		)
+		const dataWithDocuments = {
+			...studentData,
+			...this.extractDocumentFields(documents)
+		}
+
+		if (existing) {
+			await this.prisma.student.update({
+				where: { id: existing.id },
+				data: dataWithDocuments
+			})
+			result.updated++
+		} else {
+			await this.prisma.student.create({
+				data: { ...dataWithDocuments, userId: undefined }
+			})
+			result.created++
+		}
+	}
+
+	/**
+	 * Звірка вибулих: локальні студенти, яких ще не позначено вибулими, але
+	 * яких не повернув жоден фільтр контингенту, — відраховані, завершили
+	 * навчання або їхню картку перенесено. Для кожного запитуємо актуальну
+	 * картку за `educationId` без фільтра статусу і записуємо її стан: статус
+	 * (`historyTypeId`, дата набуття — `dateBegin`), причину відрахування,
+	 * дату закінчення навчання.
+	 *
+	 * Без цього кроку вибулі назавжди лишались зі статусом «навчається» і
+	 * рахувались у групах, журналах і когортах.
+	 *
+	 * @returns кількість карток, стан яких оновлено
+	 */
+	private async reconcileDepartedStudents(
+		seenEducationIds: ReadonlySet<number>
+	): Promise<number> {
+		// Порожня відповідь обох фільтрів — найімовірніше збій ЄДЕБО, а не
+		// відрахування всього закладу. Не робимо сотні зайвих запитів.
+		if (seenEducationIds.size === 0) {
+			this.logger.warn(
+				'ЄДЕБО не повернув жодної картки контингенту — звірку вибулих пропущено'
+			)
+			return 0
+		}
+
+		const candidates = await this.prisma.student.findMany({
+			where: {
+				universityId: this.universityId,
+				historyTypeId: { notIn: [...EDBO_LEFT_STATUSES] },
+				educationId: { notIn: [...seenEducationIds] }
+			},
+			select: {
+				id: true,
+				educationId: true,
+				personFIO: true,
+				qualificationGroupId: true
+			}
+		})
+
+		let updated = 0
+		for (const student of candidates) {
+			const [record] =
+				(await this.edboService.post<EdboStudentRecord[]>(
+					'/api/studentEducations/list',
+					{
+						universityId: this.universityId,
+						qualificationGroupId:
+							student.qualificationGroupId ??
+							STUDENT_QUALIFICATION_GROUP_ID,
+						historyFilterId: EDBO_HISTORY_FILTER.ANY,
+						educationId: student.educationId,
+						pageNo: 0,
+						pageSize: 1
+					} satisfies EdboStudentListParams
+				)) ?? []
+
+			if (!record) {
+				this.logger.warn(
+					`Картку ${student.educationId} (${student.personFIO}) не знайдено в ЄДЕБО — стан не змінено`
+				)
+				continue
+			}
+
+			await this.prisma.student.update({
+				where: { id: student.id },
+				data: this.mapStudentData(record)
+			})
+			updated++
+
+			if (!hasLeftEducation(record.historyTypeId)) {
+				// Напр. змінився освітній рівень — картка поза фільтром sync.
+				this.logger.warn(
+					`Картка ${student.educationId} поза контингентом зі статусом ${record.historyTypeId} (${record.personEducationHistoryTypeName})`
+				)
+			}
+		}
+		return updated
 	}
 
 	/**
@@ -980,8 +1104,10 @@ export class EdboSyncService {
 			courseId: r.courseId,
 			courseName: r.courseName,
 			groupName: r.groupName,
-			expelEducationTypeName: r.expelEducationTypeName,
-			academicLeaveTypeName: r.academicLeaveTypeName,
+			// `?? null`: після поновлення/виходу з академвідпустки ЄДЕБО може не
+			// віддати поле зовсім — undefined лишив би в БД стару причину.
+			expelEducationTypeName: r.expelEducationTypeName ?? null,
+			academicLeaveTypeName: r.academicLeaveTypeName ?? null,
 			modifyDate: r.modifyDate ? new Date(r.modifyDate) : null,
 			foreignTypeId: r.foreignTypeId,
 			foreignTypeName: r.foreignTypeName,

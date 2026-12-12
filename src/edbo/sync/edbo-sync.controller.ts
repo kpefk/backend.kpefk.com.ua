@@ -8,6 +8,7 @@ import { Authorization } from '@/auth/decorators/auth.decorator'
 import { SyncFilterDto } from './dto/sync-filter.dto'
 import {
 	EdboSyncService,
+	StudentSyncResult,
 	SyncResult,
 	UniversitySyncResult
 } from './edbo-sync.service'
@@ -29,7 +30,9 @@ export class EdboSyncController {
 	@ApiResponse({ status: 200, description: 'Результат синхронізації' })
 	@Post('students')
 	@HttpCode(HttpStatus.OK)
-	public syncStudents(@Body() dto: SyncFilterDto): Promise<SyncResult> {
+	public syncStudents(
+		@Body() dto: SyncFilterDto
+	): Promise<StudentSyncResult> {
 		return this.edboSyncService.syncStudents(dto.fromDate)
 	}
 
