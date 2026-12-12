@@ -45,6 +45,21 @@ export function semesterMatchesTerm(
 	return (semesterNumber % 2 === 1) === (term === 1)
 }
 
+/**
+ * Чи ключ журналу (навчальний рік + наскрізний семестр групи) — поточний
+ * семестр на дату `today`.
+ */
+export function isCurrentSemester(
+	academicYear: string,
+	semesterNumber: number,
+	today: Date
+): boolean {
+	return (
+		academicYear === academicYearOf(today) &&
+		semesterMatchesTerm(semesterNumber, termOf(today))
+	)
+}
+
 /** Понеділок початку семестру: осінь — від 1 вересня, весна — від 1 лютого. */
 export function termStartMonday(academicYear: string, term: 1 | 2): Date {
 	const startYear =

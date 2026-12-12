@@ -13,7 +13,12 @@ import {
 import { activeStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 
-import { gradeMaxForScale, isElevated } from './attendance.constants'
+import { isCurrentSemester } from './attendance.calendar'
+import {
+	canViewJournalHistory,
+	gradeMaxForScale,
+	isElevated
+} from './attendance.constants'
 import { isAbsence } from './attendance.records'
 import type { Actor } from './attendance.service'
 import { AttendanceService } from './attendance.service'
@@ -91,7 +96,7 @@ export class JournalGridService {
 			where.OR = or
 		}
 
-		const grouped = await this.prisma.lessonSession.groupBy({
+		const allGrouped = await this.prisma.lessonSession.groupBy({
 			by: [
 				'groupId',
 				'curriculumComponentTermId',
@@ -101,6 +106,13 @@ export class JournalGridService {
 			where,
 			_count: { _all: true }
 		})
+		// Викладач і куратор бачать лише поточний семестр (див. assertPeriodVisible).
+		const today = new Date()
+		const grouped = canViewJournalHistory(actor.role)
+			? allGrouped
+			: allGrouped.filter(g =>
+					isCurrentSemester(g.academicYear, g.semesterNumber, today)
+				)
 		if (grouped.length === 0) return []
 
 		const own = teacherId

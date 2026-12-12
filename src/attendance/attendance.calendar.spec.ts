@@ -1,6 +1,7 @@
 import {
 	academicYearOf,
 	entryVisibleOnDate,
+	isCurrentSemester,
 	isoWeekday,
 	parseDateOnly,
 	semesterMatchesTerm,
@@ -66,5 +67,17 @@ describe('attendance.calendar', () => {
 
 	it('parseDateOnly кидає на невалідному форматі', () => {
 		expect(() => parseDateOnly('17.06.2026')).toThrow()
+	})
+
+	it('isCurrentSemester: рік і парність наскрізного семестру', () => {
+		const dec = parseDateOnly('2026-12-12')
+		expect(isCurrentSemester('2026-2027', 3, dec)).toBe(true)
+		expect(isCurrentSemester('2026-2027', 4, dec)).toBe(false)
+		expect(isCurrentSemester('2025-2026', 3, dec)).toBe(false)
+		const jan = parseDateOnly('2027-01-20')
+		expect(isCurrentSemester('2026-2027', 1, jan)).toBe(true)
+		const mar = parseDateOnly('2027-03-02')
+		expect(isCurrentSemester('2026-2027', 2, mar)).toBe(true)
+		expect(isCurrentSemester('2026-2027', 1, mar)).toBe(false)
 	})
 })

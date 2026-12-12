@@ -7,6 +7,8 @@ import {
 } from '@/group-leader/group-access.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { isCurrentSemester } from './attendance.calendar'
+import { canViewJournalHistory } from './attendance.constants'
 import type { Actor } from './attendance.service'
 import type { JournalGridAccess } from './dto/journal-grid.dto'
 
@@ -37,6 +39,7 @@ export class JournalAccessService {
 		actor: Actor,
 		teacherId: string | null
 	): Promise<JournalGridAccess | null> {
+		this.assertPeriodVisible(key, actor.role)
 		if (GROUP_LEADER_FULL_ACCESS_ROLES.includes(actor.role)) return 'FULL'
 
 		if (teacherId) {
@@ -63,6 +66,21 @@ export class JournalAccessService {
 			actor.role
 		)
 		return groups.get(key.groupId) ?? null
+	}
+
+	/**
+	 * Минулі семестри журналу переглядає лише завідувач відділення і вище;
+	 * викладач і куратор бачать тільки поточний семестр.
+	 */
+	public assertPeriodVisible(key: GridKey, role: UserRole): void {
+		if (canViewJournalHistory(role)) return
+		if (
+			!isCurrentSemester(key.academicYear, key.semesterNumber, todayUtc())
+		) {
+			throw new ForbiddenException(
+				'Журнал минулих семестрів переглядає завідувач відділення і вище.'
+			)
+		}
 	}
 
 	/** 403, якщо користувач не бачить журнал дисципліни групи. */
@@ -118,4 +136,11 @@ export function sessionWhere(key: GridKey): Prisma.LessonSessionWhereInput {
 		semesterNumber: key.semesterNumber,
 		deletedAt: null
 	}
+}
+
+function todayUtc(): Date {
+	const n = new Date()
+	return new Date(
+		Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())
+	)
 }
