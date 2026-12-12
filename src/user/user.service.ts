@@ -2,7 +2,9 @@ import {
 	BadRequestException,
 	ConflictException,
 	Injectable,
+	Logger,
 	NotFoundException,
+	ServiceUnavailableException,
 	UnauthorizedException
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
@@ -26,6 +28,8 @@ import { UpdateUserDto } from './dto/update-user.dto'
  */
 @Injectable()
 export class UserService {
+	private readonly logger = new Logger(UserService.name)
+
 	/**
 	 * Конструктор сервісу користувачів.
 	 * @param prismaService - Сервіс для роботи з базою даних Prisma.
@@ -415,7 +419,16 @@ export class UserService {
 			}
 		})
 
-		await this.mailService.sendTempPassword(user.email, tempPassword)
+		try {
+			await this.mailService.sendTempPassword(user.email, tempPassword)
+		} catch (error) {
+			this.logger.error(
+				`Лист із тимчасовим паролем не надіслано (${user.email}): ${error instanceof Error ? error.message : String(error)}`
+			)
+			throw new ServiceUnavailableException(
+				'Не вдалося надіслати лист: поштовий сервер недоступний. Спробуйте скинути пароль пізніше.'
+			)
+		}
 
 		return updated
 	}

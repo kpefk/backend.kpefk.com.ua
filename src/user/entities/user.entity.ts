@@ -96,3 +96,19 @@ export class UserEntity {
 		Object.assign(this, partial)
 	}
 }
+
+/** Відповідь POST /admin/users: акаунт + чи дійшов лист із тимчасовим паролем. */
+export class CreatedUserEntity extends UserEntity {
+	@ApiProperty({
+		description:
+			'false — пошта не надіслала лист; акаунт створено, повторіть надсилання скиданням пароля (PATCH /users/:id/reset-password)',
+		example: true
+	})
+	@Expose()
+	tempPasswordSent!: boolean
+
+	public constructor(partial: Partial<CreatedUserEntity>) {
+		super(partial)
+		this.tempPasswordSent = partial.tempPasswordSent ?? false
+	}
+}

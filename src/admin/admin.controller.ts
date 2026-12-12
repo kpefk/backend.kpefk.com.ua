@@ -19,7 +19,7 @@ import {
 import { UserRole } from '@prisma/client'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
-import { UserEntity } from '@/user/entities/user.entity'
+import { CreatedUserEntity, UserEntity } from '@/user/entities/user.entity'
 
 import { AdminService } from './admin.service'
 import { AdminDashboardStatsDto } from './dto/admin-dashboard-stats.dto'
@@ -94,8 +94,11 @@ export class AdminController {
 	@ApiResponse({ status: 403, description: 'Доступ заборонено' })
 	@Post('users')
 	@HttpCode(HttpStatus.CREATED)
-	public async create(@Body() dto: CreateUserDto): Promise<UserEntity> {
-		return new UserEntity(await this.adminService.create(dto))
+	public async create(
+		@Body() dto: CreateUserDto
+	): Promise<CreatedUserEntity> {
+		const { user, tempPasswordSent } = await this.adminService.create(dto)
+		return new CreatedUserEntity({ ...user, tempPasswordSent })
 	}
 
 	/**

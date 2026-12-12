@@ -2,9 +2,11 @@ import {
 	BadRequestException,
 	ConflictException,
 	Injectable,
+	Logger,
 	NotFoundException
 } from '@nestjs/common'
 import { Prisma, UserRole } from '@prisma/client'
+import { hash } from 'argon2'
 import { randomBytes } from 'crypto'
 
 import { MailService } from '@/libs/mail/mail.service'
@@ -53,6 +55,8 @@ function toAdminUser(user: AdminUserRow) {
  */
 @Injectable()
 export class AdminService {
+	private readonly logger = new Logger(AdminService.name)
+
 	/**
 	 * Конструктор сервісу адміністратора.
 	 * @param userService - Сервіс для роботи з користувачами.
@@ -132,30 +136,56 @@ export class AdminService {
 				)
 		}
 
+		// Акаунт і прив'язки — однією транзакцією: збій посередині не лишає
+		// акаунт без картки здобувача/викладача.
 		const tempPassword = randomBytes(8).toString('hex')
-		const user = await this.userService.create(
-			dto.email,
-			tempPassword,
-			dto.role
+		const passwordHash = await hash(tempPassword)
+		const user = await this.prisma.$transaction(async tx => {
+			const created = await tx.user.create({
+				data: {
+					email: dto.email,
+					password: passwordHash,
+					role: dto.role
+				}
+			})
+			if (dto.role === UserRole.STUDENT && dto.studentId) {
+				await tx.student.update({
+					where: { id: dto.studentId },
+					data: { userId: created.id }
+				})
+			}
+			if (dto.teacherId) {
+				await tx.teacher.update({
+					where: { id: dto.teacherId },
+					data: { userId: created.id }
+				})
+			}
+			return created
+		})
+
+		// Лист — після запису: збій SMTP не скасовує створення акаунту й не дає
+		// 500. Адміністратор бачить tempPasswordSent = false і повторює
+		// надсилання скиданням пароля (PATCH /users/:id/reset-password).
+		const tempPasswordSent = await this.trySendTempPassword(
+			user.email,
+			tempPassword
 		)
+		return { user, tempPasswordSent }
+	}
 
-		if (dto.role === UserRole.STUDENT && dto.studentId) {
-			await this.prisma.student.update({
-				where: { id: dto.studentId },
-				data: { userId: user.id }
-			})
+	private async trySendTempPassword(
+		email: string,
+		tempPassword: string
+	): Promise<boolean> {
+		try {
+			await this.mailService.sendTempPassword(email, tempPassword)
+			return true
+		} catch (error) {
+			this.logger.error(
+				`Лист із тимчасовим паролем не надіслано (${email}): ${error instanceof Error ? error.message : String(error)}`
+			)
+			return false
 		}
-
-		if (dto.teacherId) {
-			await this.prisma.teacher.update({
-				where: { id: dto.teacherId },
-				data: { userId: user.id }
-			})
-		}
-
-		await this.mailService.sendTempPassword(user.email, tempPassword)
-
-		return user
 	}
 
 	public async findUnlinkedStudents() {
