@@ -9,6 +9,13 @@ import { GroupChangeReason } from '@prisma/client'
 import { GoogleWorkspaceService } from '@/libs/google-workspace/google-workspace.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import {
+	type CohortMove,
+	type CohortTransfer,
+	detectCohortTransfers,
+	orderCohortTransfers,
+	promotionAcademicYear
+} from './cohort-transfer'
 import { AssignCuratorDto } from './dto/assign-curator.dto'
 import {
 	restoreSuffixFromKnownGroups,
@@ -268,6 +275,7 @@ export class GroupsService {
 		created: number
 		total: number
 		moves: number
+		cohortsCarried: number
 		archived: number
 		reactivated: number
 	}> {
@@ -326,17 +334,27 @@ export class GroupsService {
 
 		if (changedStudents.length === 0) {
 			const archival = await this.syncGroupArchival(new Date())
-			return { created, total: uniqueNames.length, moves: 0, ...archival }
+			return {
+				created,
+				total: uniqueNames.length,
+				moves: 0,
+				cohortsCarried: 0,
+				...archival
+			}
 		}
 
 		// ── 3. Евристика причини переміщення ─────────────────────────
-		// Знімок: скільки студентів було у кожній старій групі ДО цієї sync
+		// Знімок: скільки студентів було у кожній старій групі ДО цієї sync.
+		// Рахуємо всю групу, а не лише тих, хто перейшов: інакше двоє
+		// переведених із групи на 25 осіб давали б 2/2 = 100 % і вважались
+		// переведенням курсу.
 		const oldGroupSnapshot = new Map<string, number>()
-		for (const s of changedStudents) {
-			if (s.fromGroupName) {
+		for (const s of students) {
+			const name = s.groupId ? nameByGroupId.get(s.groupId) : undefined
+			if (name) {
 				oldGroupSnapshot.set(
-					s.fromGroupName,
-					(oldGroupSnapshot.get(s.fromGroupName) ?? 0) + 1
+					name,
+					(oldGroupSnapshot.get(name) ?? 0) + 1
 				)
 			}
 		}
@@ -348,6 +366,7 @@ export class GroupsService {
 
 		// ── 4. Оновлюємо studentId та записуємо history ───────────────
 		let moves = 0
+		const cohortMoves: CohortMove[] = []
 		const emailByStudent = new Map(
 			students.map(s => [s.id, s.corporateEmail] as const)
 		)
@@ -383,11 +402,28 @@ export class GroupsService {
 				)
 			}
 
+			cohortMoves.push({
+				fromGroupId: entry.fromGroupId,
+				toGroupId,
+				reason
+			})
 			moves++
 		}
 
+		// ── 5. Атрибути когорти йдуть за нею в нову групу ─────────────
+		const cohorts = await this.carryCohortAttributes(
+			detectCohortTransfers(cohortMoves),
+			new Date()
+		)
+
 		const archival = await this.syncGroupArchival(new Date())
-		return { created, total: uniqueNames.length, moves, ...archival }
+		return {
+			created,
+			total: uniqueNames.length,
+			moves,
+			cohortsCarried: cohorts.carried,
+			...archival
+		}
 	}
 
 	// ── Канонізація назв груп ─────────────────────────────────────
@@ -536,6 +572,148 @@ export class GroupsService {
 		}
 
 		return { archived: toArchive.length, reactivated: toReactivate.length }
+	}
+
+	// ── Перенесення атрибутів когорти ─────────────────────────────
+
+	/**
+	 * Переносить на нову групу те, що належить когорті, а не назві:
+	 * активну прив'язку до навчального плану (разом із нею — підсумки вибору ВК
+	 * та ІНП), прив'язки до РНП з року переведення, куратора і зміну.
+	 * Розклад, журнал, відомості минулих років лишаються на старій групі —
+	 * там вони й мають показуватись під тодішньою назвою.
+	 *
+	 * Порядок — від старшого курсу (orderCohortTransfers). Якщо в цільовій
+	 * групі ще є своя активна прив'язка плану (стара когорта не перейшла),
+	 * нічого не переноситься: це конфлікт для ручного розбору, а не перезапис.
+	 */
+	private async carryCohortAttributes(
+		transfers: CohortTransfer[],
+		now: Date
+	): Promise<{ carried: number; skipped: number }> {
+		if (transfers.length === 0) return { carried: 0, skipped: 0 }
+		const { ordered, cyclic } = orderCohortTransfers(transfers)
+		for (const t of cyclic) {
+			this.logger.warn(
+				`[cohort] ${t.fromGroupId} → ${t.toGroupId}: циклічне переведення, атрибути не перенесено`
+			)
+		}
+
+		const fromYear = promotionAcademicYear(now)
+		let carried = 0
+		let skipped = cyclic.length
+		for (const transfer of ordered) {
+			const ok = await this.carryCohort(transfer, fromYear)
+			if (ok) carried++
+			else skipped++
+		}
+		return { carried, skipped }
+	}
+
+	/** Переносить атрибути однієї когорти. false — конфлікт, нічого не змінено. */
+	private async carryCohort(
+		{ fromGroupId, toGroupId }: CohortTransfer,
+		fromYear: string
+	): Promise<boolean> {
+		return this.prisma.$transaction(async tx => {
+			const activeWhere = { isActive: true, effectiveUntil: null }
+			const [source, target, assignments] = await Promise.all([
+				tx.group.findUnique({
+					where: { id: fromGroupId },
+					select: { name: true, curatorId: true, shift: true }
+				}),
+				tx.group.findUnique({
+					where: { id: toGroupId },
+					select: { name: true, curatorId: true }
+				}),
+				tx.groupCurriculumAssignment.findMany({
+					where: { groupId: fromGroupId, ...activeWhere },
+					select: { id: true }
+				})
+			])
+			if (!source || !target) return false
+			const label = `${source.name} → ${target.name}`
+
+			const assignmentIds = assignments.map(a => a.id)
+			if (assignmentIds.length > 0) {
+				const targetBusy = await tx.groupCurriculumAssignment.count({
+					where: { groupId: toGroupId, ...activeWhere }
+				})
+				if (targetBusy > 0) {
+					this.logger.warn(
+						`[cohort] ${label}: у групі ${target.name} ще є чинна прив'язка плану — ` +
+							'атрибути когорти не перенесено, потрібне ручне рішення'
+					)
+					return false
+				}
+
+				const carriedYears =
+					await tx.groupWorkingCurriculumAssignment.findMany({
+						where: {
+							assignmentId: { in: assignmentIds },
+							groupId: fromGroupId,
+							academicYear: { gte: fromYear }
+						},
+						select: { academicYear: true }
+					})
+				const years = carriedYears.map(r => r.academicYear)
+				if (years.length > 0) {
+					const clash =
+						await tx.groupWorkingCurriculumAssignment.count({
+							where: {
+								groupId: toGroupId,
+								academicYear: { in: years }
+							}
+						})
+					if (clash > 0) {
+						this.logger.warn(
+							`[cohort] ${label}: у групі ${target.name} уже є РНП на ${years.join(', ')} — ` +
+								'атрибути когорти не перенесено, потрібне ручне рішення'
+						)
+						return false
+					}
+				}
+
+				await tx.groupCurriculumAssignment.updateMany({
+					where: { id: { in: assignmentIds } },
+					data: { groupId: toGroupId }
+				})
+				await tx.groupWorkingCurriculumAssignment.updateMany({
+					where: {
+						assignmentId: { in: assignmentIds },
+						groupId: fromGroupId,
+						academicYear: { gte: fromYear }
+					},
+					data: { groupId: toGroupId }
+				})
+			}
+
+			// Куратор — 1:1 (unique), тому спершу знімаємо зі старої групи.
+			const curatorId =
+				source.curatorId !== null && target.curatorId === null
+					? source.curatorId
+					: null
+			if (curatorId !== null) {
+				await tx.group.update({
+					where: { id: fromGroupId },
+					data: { curatorId: null }
+				})
+			}
+			await tx.group.update({
+				where: { id: toGroupId },
+				data: {
+					shift: source.shift,
+					...(curatorId !== null && { curatorId })
+				}
+			})
+
+			this.logger.log(
+				`[cohort] ${label}: перенесено прив'язок плану ${assignmentIds.length}` +
+					(curatorId !== null ? ', куратора' : '') +
+					`, РНП з ${fromYear}`
+			)
+			return true
+		})
 	}
 
 	// ── Евристика ─────────────────────────────────────────────────

@@ -397,7 +397,7 @@ These endpoints are rate limited to 5 requests per minute: a full pass costs
 thousands of HTTP calls to EDBO, and concurrent runs can exhaust the quota on
 the EDBO side.
 
-**Important:** sync uses `upsert` operations and deliberately does not overwrite locally managed attributes (e.g. `Group.curatorId`). Any change to sync logic must account for this.
+**Important:** sync uses `upsert` operations and deliberately does not overwrite locally managed attributes (e.g. `Group.curatorId`). Any change to sync logic must account for this. Exception: on a course promotion (`COURSE_PROMOTION`) the cohort's own attributes (active curriculum assignment with elective choices and individual plans, working-curriculum assignments from the promotion year on, curator, shift) are moved to the group the cohort was promoted into; past years stay on the old group.
 
 ---
 
