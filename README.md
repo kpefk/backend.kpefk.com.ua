@@ -361,7 +361,7 @@ The curriculum domain is the backbone of academic planning:
 1. Deputy director generates DRAFT subject assignments from a working curriculum
 2. Primary teachers are assigned to subjects; lesson overrides can redirect specific lesson types
 3. Director confirms assignments with order number and date → status becomes CONFIRMED
-4. Validation: 720 × teacher.rate hour limit (hard block), order date after 01.09 (soft warn)
+4. Validation: 720 × teacher.rate hour limit (blocks confirmation; the director can confirm with `force`, which is logged), order date after 01.09 (soft warn)
 
 ---
 
@@ -660,7 +660,7 @@ bunx prisma studio
 | Users | `/users/` | Profile, password and email change |
 | Admin | `/admin/` | User management, dashboard statistics |
 | Students | `/students/` | Student list, details, ЄДЕБО status history (`GET /students/:id/status-history`), corporate email |
-| Staff | `/staff/` | Teachers, qualification upgrades, attestations, public profiles |
+| Staff | `/staff/` | Teachers (`PATCH :id/rate` — the college-set rate), qualification upgrades, attestations, public profiles |
 | Attestations | `/attestations/` | Attestation tracker |
 | Groups | `/groups/` | Groups, curator assignment |
 | Group leader | `/group-leader/` | Curator roster, parent info, export |
@@ -765,7 +765,7 @@ hands push to `PushDispatcher`.
 - **Do not overwrite local attributes with sync data.** `Group.curatorId` and other manually managed fields must stay protected in upsert operations.
 - **Group records are derived from sync.** Groups are created automatically when students are synced — they are not manually created entities.
 - **Curriculum versions are immutable after publishing.** Corrections require creating a new version, not overwriting.
-- **Teacher load limit:** 720 × Teacher.rate hours per year (max 1080 for 1.5 rate). Enforced at confirmation time.
+- **Teacher load limit:** 720 × Teacher.rate hours per year (max 1080 for 1.5 rate). Enforced at confirmation time. `Teacher.rate` is set by the college (`PATCH /staff/:id/rate`); staff sync stores ЄДЕБО `staffRate` in `edboStaffRate` as a hint and uses it only as the initial rate of a new card.
 - **Prefer simple, production-safe solutions.** Avoid adding queues, caches, or new infrastructure unless the problem cannot be solved without it.
 - **Avoid large refactors in a single change.** Make focused, reviewable commits. Refactoring is a separate task from feature work.
 - **Logging:** use `new Logger(ClassName.name)` — not `console.log`.

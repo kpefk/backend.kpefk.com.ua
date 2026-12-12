@@ -55,6 +55,24 @@ export class StaffService {
 		return this.toView(teacher, role)
 	}
 
+	/** Чинна ставка викладача (ставка ЄДЕБО — лише підказка, див. edboStaffRate). */
+	public async updateRate(
+		id: string,
+		rate: number,
+		role: UserRole
+	): Promise<StaffView> {
+		const exists = await this.prisma.teacher.findUnique({
+			where: { id },
+			select: { id: true }
+		})
+		if (!exists) throw new NotFoundException('Викладача не знайдено.')
+		const teacher = await this.prisma.teacher.update({
+			where: { id },
+			data: { rate }
+		})
+		return this.toView(teacher, role)
+	}
+
 	/** Прибирає особисті поля для ролей поза керівництвом. */
 	private toView(teacher: Teacher, role: UserRole): StaffView {
 		if (canSeePersonalData(role)) return teacher

@@ -1,4 +1,12 @@
-import { Controller, Get, HttpCode, HttpStatus, Param } from '@nestjs/common'
+import {
+	Body,
+	Controller,
+	Get,
+	HttpCode,
+	HttpStatus,
+	Param,
+	Patch
+} from '@nestjs/common'
 import {
 	ApiBearerAuth,
 	ApiOperation,
@@ -11,6 +19,7 @@ import { UserRole } from '@prisma/client'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
+import { UpdateTeacherRateDto } from './dto/update-teacher-rate.dto'
 import { StaffService, type StaffView } from './staff.service'
 
 /**
@@ -59,5 +68,26 @@ export class StaffController {
 		@Authorized('role') role: UserRole
 	): Promise<StaffView> {
 		return this.staffService.findById(id, role)
+	}
+
+	/**
+	 * Ставку задає коледж: ЄДЕБО (edboStaffRate) може бути не оновлена на
+	 * поточний рік, тож вона лише підказка, а sync цього значення не змінює.
+	 */
+	@ApiOperation({ summary: 'Змінити ставку викладача' })
+	@ApiParam({ name: 'id', description: 'UUID викладача' })
+	@Authorization(
+		UserRole.DEPUTY_DIRECTOR,
+		UserRole.DIRECTOR,
+		UserRole.ADMINISTRATOR
+	)
+	@Patch(':id/rate')
+	@HttpCode(HttpStatus.OK)
+	public async updateRate(
+		@Param('id') id: string,
+		@Body() dto: UpdateTeacherRateDto,
+		@Authorized('role') role: UserRole
+	): Promise<StaffView> {
+		return this.staffService.updateRate(id, dto.rate, role)
 	}
 }

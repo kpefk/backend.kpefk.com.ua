@@ -776,8 +776,13 @@ export class EdboSyncService {
 					teacherId = existing.id
 					result.updated++
 				} else {
+					// Нова картка стартує зі ставки ЄДЕБО; далі ставку веде коледж.
+					const edboRate = this.mapStaffRate(record.staffRate)
 					const created = await this.prisma.teacher.create({
-						data: this.mapStaffData(record)
+						data: {
+							...this.mapStaffData(record),
+							...(edboRate !== null && { rate: edboRate })
+						}
 					})
 					teacherId = created.id
 					result.created++
@@ -1303,8 +1308,16 @@ export class EdboSyncService {
 			dateRecruit: r.dateRecruit ? new Date(r.dateRecruit) : null,
 			dateFire: r.dateFire ? new Date(r.dateFire) : null,
 			coursesInfo: r.coursesInfo,
+			edboStaffRate: this.mapStaffRate(r.staffRate),
 			modifyDate: r.dateLastChange ? new Date(r.dateLastChange) : null
 		}
+	}
+
+	/** staffRate ЄДЕБО → ставка; 0, відсутнє чи поза Decimal(3,2) — null. */
+	private mapStaffRate(value: number | null | undefined): number | null {
+		if (typeof value !== 'number' || !Number.isFinite(value)) return null
+		if (value <= 0 || value >= 10) return null
+		return Math.round(value * 100) / 100
 	}
 
 	private mapUniversityData(
