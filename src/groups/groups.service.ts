@@ -9,13 +9,7 @@ import { GroupChangeReason } from '@prisma/client'
 import { GoogleWorkspaceService } from '@/libs/google-workspace/google-workspace.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
-import {
-	type CohortMove,
-	type CohortTransfer,
-	detectCohortTransfers,
-	orderCohortTransfers,
-	promotionAcademicYear
-} from './cohort-transfer'
+import { decideCohortTarget, promotionAcademicYear } from './cohort-transfer'
 import { AssignCuratorDto } from './dto/assign-curator.dto'
 import {
 	restoreSuffixFromKnownGroups,
@@ -333,12 +327,16 @@ export class GroupsService {
 		}
 
 		if (changedStudents.length === 0) {
+			// Звірка за станом: могла звільнитись група, на яку чекав план.
+			const cohortsCarried = await this.reconcileCohortAssignments(
+				new Date()
+			)
 			const archival = await this.syncGroupArchival(new Date())
 			return {
 				created,
 				total: uniqueNames.length,
 				moves: 0,
-				cohortsCarried: 0,
+				cohortsCarried,
 				...archival
 			}
 		}
@@ -366,7 +364,6 @@ export class GroupsService {
 
 		// ── 4. Оновлюємо studentId та записуємо history ───────────────
 		let moves = 0
-		const cohortMoves: CohortMove[] = []
 		const emailByStudent = new Map(
 			students.map(s => [s.id, s.corporateEmail] as const)
 		)
@@ -402,26 +399,18 @@ export class GroupsService {
 				)
 			}
 
-			cohortMoves.push({
-				fromGroupId: entry.fromGroupId,
-				toGroupId,
-				reason
-			})
 			moves++
 		}
 
 		// ── 5. Атрибути когорти йдуть за нею в нову групу ─────────────
-		const cohorts = await this.carryCohortAttributes(
-			detectCohortTransfers(cohortMoves),
-			new Date()
-		)
+		const cohortsCarried = await this.reconcileCohortAssignments(new Date())
 
 		const archival = await this.syncGroupArchival(new Date())
 		return {
 			created,
 			total: uniqueNames.length,
 			moves,
-			cohortsCarried: cohorts.carried,
+			cohortsCarried,
 			...archival
 		}
 	}
@@ -577,113 +566,167 @@ export class GroupsService {
 	// ── Перенесення атрибутів когорти ─────────────────────────────
 
 	/**
-	 * Переносить на нову групу те, що належить когорті, а не назві:
-	 * активну прив'язку до навчального плану (разом із нею — підсумки вибору ВК
-	 * та ІНП), прив'язки до РНП з року переведення, куратора і зміну.
-	 * Розклад, журнал, відомості минулих років лишаються на старій групі —
-	 * там вони й мають показуватись під тодішньою назвою.
+	 * Переносить на нову групу те, що належить когорті, а не назві групи:
+	 * активну прив'язку до навчального плану (з нею — вибір ВК та ІНП),
+	 * прив'язки РНП з року переведення, куратора і зміну. Розклад, журнал,
+	 * відомості й РНП минулих років лишаються на старій групі під тодішньою назвою.
 	 *
-	 * Порядок — від старшого курсу (orderCohortTransfers). Якщо в цільовій
-	 * групі ще є своя активна прив'язка плану (стара когорта не перейшла),
-	 * нічого не переноситься: це конфлікт для ручного розбору, а не перезапис.
+	 * Когорта плану — живі студенти з роком початку навчання = `entryYear`
+	 * плану (план унікальний на рік вступу). Звірка йде за станом, тож вона
+	 * ідемпотентна й доводить справу до кінця за кілька синхронізацій:
+	 * - когорта переходить частинами → перенос, щойно в новій групі більшість;
+	 * - молодший курс зайшов у групу, де ще сидить старший → чекає, доки старший
+	 *   не піде і його план не переїде (кілька проходів в одній синхронізації).
+	 * У зайняту групу (там уже є чинна прив'язка) нічого не переноситься.
 	 */
-	private async carryCohortAttributes(
-		transfers: CohortTransfer[],
-		now: Date
-	): Promise<{ carried: number; skipped: number }> {
-		if (transfers.length === 0) return { carried: 0, skipped: 0 }
-		const { ordered, cyclic } = orderCohortTransfers(transfers)
-		for (const t of cyclic) {
-			this.logger.warn(
-				`[cohort] ${t.fromGroupId} → ${t.toGroupId}: циклічне переведення, атрибути не перенесено`
-			)
-		}
-
+	private async reconcileCohortAssignments(now: Date): Promise<number> {
 		const fromYear = promotionAcademicYear(now)
 		let carried = 0
-		let skipped = cyclic.length
-		for (const transfer of ordered) {
-			const ok = await this.carryCohort(transfer, fromYear)
-			if (ok) carried++
-			else skipped++
+		let waiting = new Map<string, string>() // groupId плану → зайнята ціль
+		// Кожен прохід може звільнити групу для наступного; ланцюг курсів короткий.
+		for (let pass = 0; pass < 8; pass++) {
+			const assignments =
+				await this.prisma.groupCurriculumAssignment.findMany({
+					where: { isActive: true, effectiveUntil: null },
+					select: {
+						id: true,
+						groupId: true,
+						curriculum: { select: { entryYear: true } }
+					}
+				})
+			const busy = new Set(assignments.map(a => a.groupId))
+			waiting = new Map()
+			let progressed = false
+			for (const assignment of assignments) {
+				const target = await this.findCohortTarget(
+					assignment.groupId,
+					assignment.curriculum.entryYear,
+					now
+				)
+				if (target === null) continue
+				if (busy.has(target)) {
+					waiting.set(assignment.groupId, target)
+					continue
+				}
+				await this.carryCohort(
+					assignment.id,
+					assignment.groupId,
+					target,
+					fromYear
+				)
+				busy.delete(assignment.groupId)
+				busy.add(target)
+				carried++
+				progressed = true
+			}
+			if (!progressed) break
 		}
-		return { carried, skipped }
+
+		if (waiting.size > 0) {
+			const ids = [...waiting.keys(), ...waiting.values()]
+			const names = new Map(
+				(
+					await this.prisma.group.findMany({
+						where: { id: { in: ids } },
+						select: { id: true, name: true }
+					})
+				).map(g => [g.id, g.name] as const)
+			)
+			for (const [from, to] of waiting) {
+				this.logger.warn(
+					`[cohort] план групи ${names.get(from) ?? from} чекає: когорта вже в ${names.get(to) ?? to}, ` +
+						'але там ще чинний план попередньої когорти'
+				)
+			}
+		}
+		return carried
 	}
 
-	/** Переносить атрибути однієї когорти. false — конфлікт, нічого не змінено. */
+	/** Група, куди перейшла більшість когорти плану, або null. */
+	private async findCohortTarget(
+		groupId: string,
+		entryYear: number,
+		now: Date
+	): Promise<string | null> {
+		const cohort = {
+			educationDateBegin: {
+				gte: new Date(Date.UTC(entryYear, 0, 1)),
+				lt: new Date(Date.UTC(entryYear + 1, 0, 1))
+			},
+			expelEducationTypeName: null,
+			OR: [{ educationDateEnd: null }, { educationDateEnd: { gte: now } }]
+		}
+		const [inGroup, moved] = await Promise.all([
+			this.prisma.student.count({ where: { ...cohort, groupId } }),
+			this.prisma.student.groupBy({
+				by: ['groupId'],
+				where: {
+					...cohort,
+					groupId: { not: groupId },
+					groupHistory: { some: { fromGroupId: groupId } }
+				},
+				_count: { _all: true }
+			})
+		])
+		const movedTo = new Map<string, number>()
+		for (const row of moved) {
+			if (row.groupId !== null) movedTo.set(row.groupId, row._count._all)
+		}
+		return decideCohortTarget(inGroup, movedTo)
+	}
+
+	/** Переносить одну прив'язку плану з атрибутами когорти в нову групу. */
 	private async carryCohort(
-		{ fromGroupId, toGroupId }: CohortTransfer,
+		assignmentId: string,
+		fromGroupId: string,
+		toGroupId: string,
 		fromYear: string
-	): Promise<boolean> {
-		return this.prisma.$transaction(async tx => {
-			const activeWhere = { isActive: true, effectiveUntil: null }
-			const [source, target, assignments] = await Promise.all([
-				tx.group.findUnique({
+	): Promise<void> {
+		await this.prisma.$transaction(async tx => {
+			const [source, target] = await Promise.all([
+				tx.group.findUniqueOrThrow({
 					where: { id: fromGroupId },
 					select: { name: true, curatorId: true, shift: true }
 				}),
-				tx.group.findUnique({
+				tx.group.findUniqueOrThrow({
 					where: { id: toGroupId },
 					select: { name: true, curatorId: true }
-				}),
-				tx.groupCurriculumAssignment.findMany({
-					where: { groupId: fromGroupId, ...activeWhere },
-					select: { id: true }
 				})
 			])
-			if (!source || !target) return false
-			const label = `${source.name} → ${target.name}`
 
-			const assignmentIds = assignments.map(a => a.id)
-			if (assignmentIds.length > 0) {
-				const targetBusy = await tx.groupCurriculumAssignment.count({
-					where: { groupId: toGroupId, ...activeWhere }
-				})
-				if (targetBusy > 0) {
-					this.logger.warn(
-						`[cohort] ${label}: у групі ${target.name} ще є чинна прив'язка плану — ` +
-							'атрибути когорти не перенесено, потрібне ручне рішення'
-					)
-					return false
-				}
-
-				const carriedYears =
-					await tx.groupWorkingCurriculumAssignment.findMany({
-						where: {
-							assignmentId: { in: assignmentIds },
-							groupId: fromGroupId,
-							academicYear: { gte: fromYear }
-						},
-						select: { academicYear: true }
-					})
-				const years = carriedYears.map(r => r.academicYear)
-				if (years.length > 0) {
-					const clash =
-						await tx.groupWorkingCurriculumAssignment.count({
-							where: {
-								groupId: toGroupId,
-								academicYear: { in: years }
-							}
-						})
-					if (clash > 0) {
-						this.logger.warn(
-							`[cohort] ${label}: у групі ${target.name} уже є РНП на ${years.join(', ')} — ` +
-								'атрибути когорти не перенесено, потрібне ручне рішення'
-						)
-						return false
-					}
-				}
-
-				await tx.groupCurriculumAssignment.updateMany({
-					where: { id: { in: assignmentIds } },
-					data: { groupId: toGroupId }
-				})
-				await tx.groupWorkingCurriculumAssignment.updateMany({
+			await tx.groupCurriculumAssignment.update({
+				where: { id: assignmentId },
+				data: { groupId: toGroupId }
+			})
+			// РНП з року переведення; якщо на цей рік у новій групі вже є своя
+			// прив'язка (unique groupId+academicYear) — лишаємо її, РНП когорти
+			// прив'язується вручну.
+			const carriedWc =
+				await tx.groupWorkingCurriculumAssignment.findMany({
 					where: {
-						assignmentId: { in: assignmentIds },
+						assignmentId,
 						groupId: fromGroupId,
 						academicYear: { gte: fromYear }
 					},
+					select: { id: true, academicYear: true }
+				})
+			const taken = new Set(
+				(
+					await tx.groupWorkingCurriculumAssignment.findMany({
+						where: {
+							groupId: toGroupId,
+							academicYear: {
+								in: carriedWc.map(w => w.academicYear)
+							}
+						},
+						select: { academicYear: true }
+					})
+				).map(w => w.academicYear)
+			)
+			const movable = carriedWc.filter(w => !taken.has(w.academicYear))
+			if (movable.length > 0) {
+				await tx.groupWorkingCurriculumAssignment.updateMany({
+					where: { id: { in: movable.map(w => w.id) } },
 					data: { groupId: toGroupId }
 				})
 			}
@@ -708,11 +751,18 @@ export class GroupsService {
 			})
 
 			this.logger.log(
-				`[cohort] ${label}: перенесено прив'язок плану ${assignmentIds.length}` +
-					(curatorId !== null ? ', куратора' : '') +
-					`, РНП з ${fromYear}`
+				`[cohort] ${source.name} → ${target.name}: перенесено план` +
+					(movable.length > 0
+						? `, РНП ${movable.map(w => w.academicYear).join(', ')}`
+						: '') +
+					(curatorId !== null ? ', куратора' : '')
 			)
-			return true
+			if (taken.size > 0) {
+				this.logger.warn(
+					`[cohort] ${target.name}: РНП на ${[...taken].join(', ')} уже прив'язано — ` +
+						"РНП когорти треба прив'язати вручну"
+				)
+			}
 		})
 	}
 
