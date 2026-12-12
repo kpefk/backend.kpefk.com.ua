@@ -18,6 +18,7 @@ import {
 } from './attendance-schedule.service'
 import { academicYearOf, parseDateOnly, termOf } from './attendance.calendar'
 import {
+	canViewJournalHistory,
 	gradeMaxForScale,
 	isElevated,
 	isSystemAdmin,
@@ -791,21 +792,33 @@ export class AttendanceService {
 		await this.assertCanEditLesson(lessonTeacherId, actor)
 	}
 
+	/**
+	 * Перегляд: завідувач відділення і вище — за будь-який період, викладач —
+	 * лише поточний семестр. Майбутні дати закриті для всіх.
+	 */
 	private assertReadable(date: Date, role: UserRole): void {
 		const today = this.todayUtc()
-		if (date.getTime() > today.getTime()) {
-			throw new ForbiddenException('Майбутні дати недоступні.')
-		}
-		if (isSystemAdmin(role)) return
+		this.assertNotFuture(date, today)
+		if (canViewJournalHistory(role)) return
 		if (!this.sameSemester(date, today)) {
 			throw new ForbiddenException('Дата поза межами поточного семестру.')
 		}
 	}
 
+	/**
+	 * Редагування поза поточним семестром — лише адміністратор системи (з
+	 * аудитом); ширший перегляд історії (assertReadable) його не відкриває.
+	 */
 	private assertWritable(date: Date, role: UserRole): void {
-		this.assertReadable(date, role)
-		if (isElevated(role)) return
 		const today = this.todayUtc()
+		this.assertNotFuture(date, today)
+		if (isSystemAdmin(role)) return
+		if (!this.sameSemester(date, today)) {
+			throw new ForbiddenException(
+				'Редагувати журнал минулого семестру може лише адміністратор.'
+			)
+		}
+		if (isElevated(role)) return
 		const days = Math.floor((today.getTime() - date.getTime()) / DAY_MS)
 		if (days > TEACHER_BACKFILL_DAYS) {
 			throw new ForbiddenException(
@@ -820,6 +833,12 @@ export class AttendanceService {
 			return true
 		} catch {
 			return false
+		}
+	}
+
+	private assertNotFuture(date: Date, today: Date): void {
+		if (date.getTime() > today.getTime()) {
+			throw new ForbiddenException('Майбутні дати недоступні.')
 		}
 	}
 

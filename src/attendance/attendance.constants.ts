@@ -25,6 +25,22 @@ export function isElevated(role: UserRole): boolean {
 }
 
 /**
+ * Ролі, що переглядають журнал за будь-який період (минулі семестри й роки).
+ * Викладач бачить лише поточний семестр; редагування поза поточним семестром —
+ * окреме правило (isSystemAdmin).
+ */
+export const JOURNAL_HISTORY_ROLES: readonly UserRole[] = [
+	UserRole.HEAD_OF_DEPARTMENT,
+	UserRole.DEPUTY_DIRECTOR,
+	UserRole.DIRECTOR,
+	UserRole.ADMINISTRATOR
+]
+
+export function canViewJournalHistory(role: UserRole): boolean {
+	return JOURNAL_HISTORY_ROLES.includes(role)
+}
+
+/**
  * Адміністратор системи може змінити будь-яку відмітку/оцінку в будь-який
  * момент (поза вікном 30 днів, поза поточним семестром) — завжди з аудитом.
  */
