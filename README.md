@@ -60,7 +60,7 @@ Every route requires authentication by default; see
 - **Working curricula** — operational layer for specific academic year, with approval workflow (pedagogical council + trade union)
 - **Individual plans** — per-student individual study plans, one per academic year (Наказ МОН № 510, п. 5.12)
 - **Teacher load** — subject/lesson assignment generation from working curricula, tariff `.xlsx` import (who teaches which discipline/group) with preview, diploma supervision, order confirmation workflow, per-teacher load summary with 720×rate hour limit validation
-- **Electives** — elective block seasons, offerings catalog, student selection (voluntary + assigned), admin management with auto-assign, group stats, enrollment lists, annual campaigns with progress tracking
+- **Electives** — elective block seasons, offerings catalog, student selection (voluntary + assigned), admin management with auto-assign, group stats, enrollment lists, annual campaigns with progress tracking. Group outcome: a component chosen by ≥75 % of the group is assigned to the whole group (including students who chose another one); students without an application, and every group without quorum, get it by the director's order. Blocks chosen by the institution are assigned to a group by order (`GET /electives/admin/groups/:groupId/institution-blocks`, `POST /electives/admin/blocks/:blockId/groups/:groupId/assign`) and flow into the working curriculum like student-chosen ones
 - **Schedule** — timetable generation and management for the schedule dispatcher
 
 ### Academic process

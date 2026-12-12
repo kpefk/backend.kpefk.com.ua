@@ -17,6 +17,7 @@ import {
 } from '@/curriculum/working-curricula/term-hours-prefill'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { AssignInstitutionBlockDto } from './dto/assign-institution-block.dto'
 import { ConfirmGroupSelectionDto } from './dto/confirm-group-selection.dto'
 import { CreateCampaignDto } from './dto/create-campaign.dto'
 import { UpdateCampaignStatusDto } from './dto/update-campaign-status.dto'
@@ -39,6 +40,18 @@ export function semestersForAcademicYear(
 	const course = startYear - entryYear + 1
 	if (course < 1) return []
 	return [course * 2 - 1, course * 2]
+}
+
+/**
+ * Навчальний рік, у якому когорта з роком вступу entryYear вивчає семестр
+ * плану semesterNumber (обернене до semestersForAcademicYear).
+ */
+export function academicYearForSemester(
+	entryYear: number,
+	semesterNumber: number
+): string {
+	const start = entryYear + Math.ceil(semesterNumber / 2) - 1
+	return `${start}-${start + 1}`
 }
 
 const CAMPAIGN_INCLUDE = {
@@ -481,8 +494,9 @@ export class ElectiveSeasonsService {
 	 *  1) визначає переможний компонент (кворум ≥75% або явне рішення з наказом);
 	 *  2) створює/оновлює GroupElectiveSelection — з цього моменту ВК
 	 *     обов'язковий для групи;
-	 *  3) підтверджує добровільні вибори переможного компонента,
-	 *     допризначає студентів без вибору (метод ASSIGNED);
+	 *  3) підтверджує добровільні вибори переможного компонента; хто обрав
+	 *     інший ОК — отримує ОК групи; тим, хто не подав заяви, ОК
+	 *     призначається наказом (метод ASSIGNED, наказ обов'язковий);
 	 *  4) пропагує обраний компонент у робочий навчальний план (§3.10).
 	 */
 	public async confirmGroupSelection(
@@ -574,13 +588,6 @@ export class ElectiveSeasonsService {
 			)
 		}
 
-		// §3.4: без кворуму підсумок фіксується лише наказом
-		if (!quorumReached && !dto.orderNumber?.trim()) {
-			throw new BadRequestException(
-				"Кворум заявами не досягнуто — обов'язково вкажіть номер наказу (orderNumber), §3.4 Положення."
-			)
-		}
-
 		const offering = await this.prisma.electiveOffering.findUnique({
 			where: { seasonId_componentId: { seasonId, componentId } },
 			include: { component: { select: { id: true, name: true } } }
@@ -617,6 +624,26 @@ export class ElectiveSeasonsService {
 		const withoutSelection = students.filter(
 			s => !selectedStudentIds.has(s.id)
 		)
+
+		// §3.4: без кворуму підсумок фіксується наказом директора; так само
+		// наказом ОК призначається тим, хто не подав заяви.
+		if (!dto.orderNumber?.trim()) {
+			if (!quorumReached) {
+				throw new BadRequestException(
+					"Кворум заявами не досягнуто — обов'язково вкажіть номер наказу (orderNumber), §3.4 Положення."
+				)
+			}
+			if (withoutSelection.length > 0) {
+				throw new BadRequestException(
+					`${withoutSelection.length} здобувач(ів) не подали заяв — ОК їм призначається наказом директора. ` +
+						'Вкажіть номер наказу (orderNumber), §3.4 Положення.'
+				)
+			}
+		}
+		const quorumReason = `Призначено за підсумком вибору групи (кворум ${QUORUM_THRESHOLD * 100} %)`
+		const orderReason = dto.orderNumber?.trim()
+			? `Наказ №${dto.orderNumber.trim()}`
+			: null
 
 		// Скасовані записи студентів без активного вибору → оновлюємо, не створюємо дубль
 		const cancelled = await this.prisma.studentElectiveSelection.findMany({
@@ -683,7 +710,22 @@ export class ElectiveSeasonsService {
 						})
 					]
 				: []),
-			// 3) Допризначити студентів без вибору (§3.4 — наказ)
+			// 3) Хто обрав інший ОК — отримує ОК групи (кворум або наказ):
+			//    ОК, що набрав 75 %, призначається всім здобувачам групи.
+			...dissenters.map(s =>
+				this.prisma.studentElectiveSelection.update({
+					where: { id: s.id },
+					data: {
+						componentId,
+						method: SelectionMethod.ASSIGNED,
+						status: SelectionStatus.CONFIRMED,
+						overrideReason: orderReason ?? quorumReason,
+						confirmedAt: now,
+						confirmedById: adminUserId
+					}
+				})
+			),
+			// 4) Допризначити студентів без вибору (§3.4 — наказ)
 			...(toCreate.length > 0
 				? [
 						this.prisma.studentElectiveSelection.createMany({
@@ -694,9 +736,7 @@ export class ElectiveSeasonsService {
 								academicYear: season.academicYear,
 								method: SelectionMethod.ASSIGNED,
 								status: SelectionStatus.CONFIRMED,
-								overrideReason: dto.orderNumber
-									? `Наказ №${dto.orderNumber}`
-									: 'Призначено за підсумком вибору групи (§3.4)',
+								overrideReason: orderReason ?? quorumReason,
 								submittedAt: now,
 								confirmedAt: now,
 								confirmedById: adminUserId
@@ -711,9 +751,7 @@ export class ElectiveSeasonsService {
 						componentId: componentId,
 						method: SelectionMethod.ASSIGNED,
 						status: SelectionStatus.CONFIRMED,
-						overrideReason: dto.orderNumber
-							? `Наказ №${dto.orderNumber}`
-							: 'Призначено за підсумком вибору групи (§3.4)',
+						overrideReason: orderReason ?? quorumReason,
 						confirmedAt: now,
 						confirmedById: adminUserId
 					}
@@ -721,7 +759,7 @@ export class ElectiveSeasonsService {
 			)
 		])
 
-		// 4) §3.10 — пропагація в робочий навчальний план
+		// §3.10 — пропагація в робочий навчальний план
 		const propagation = await this.propagateToWorkingCurriculum(
 			assignment.versionId,
 			season.academicYear,
@@ -733,7 +771,7 @@ export class ElectiveSeasonsService {
 			`[confirmGroupSelection] Група ${groupId}, сезон ${seasonId}: «${offering.component.name}» ` +
 				`(кворум: ${quorumReached}, наказ: ${dto.orderNumber ?? '—'}), ` +
 				`підтверджено ${winnersPending.length}, допризначено ${toCreate.length + toRevive.length}, ` +
-				`розбіжних виборів: ${dissenters.length}`
+				`переведено на ОК групи: ${dissenters.length}`
 		)
 
 		return {
@@ -742,8 +780,8 @@ export class ElectiveSeasonsService {
 			quorumReached,
 			confirmedVoluntary: winnersPending.length,
 			assignedByOrder: toCreate.length + toRevive.length,
-			/** Студенти, що обрали інший компонент — потребують ручного рішення (§3.7) */
-			dissenting: dissenters.length,
+			/** Обрали інший ОК — отримали ОК групи (кворум 75 % або наказ) */
+			reassigned: dissenters.length,
 			workingCurriculum: propagation
 		}
 	}
@@ -799,6 +837,186 @@ export class ElectiveSeasonsService {
 		return { status: result.count > 0 ? 'ADDED' : 'ALREADY_PRESENT' }
 	}
 
+	// ── Blocks chosen by the institution ─────────────────────────────
+
+	/**
+	 * Блоки «за вибором закладу» плану групи з поточним рішенням. Здобувачі
+	 * їх не обирають: ОК призначає заклад наказом директора.
+	 */
+	public async getInstitutionBlocks(groupId: string) {
+		const assignment = await this.activeAssignment(groupId)
+		const blocks = await this.prisma.electiveBlock.findMany({
+			where: {
+				chosenBy: ElectiveChooser.INSTITUTION,
+				section: { versionId: assignment.versionId }
+			},
+			select: {
+				id: true,
+				name: true,
+				semesterNumber: true,
+				selectionEcts: true,
+				options: {
+					select: {
+						id: true,
+						code: true,
+						name: true,
+						totalEcts: true
+					},
+					orderBy: { orderIndex: 'asc' }
+				},
+				groupSelections: {
+					where: { assignmentId: assignment.id },
+					select: {
+						componentId: true,
+						orderNumber: true,
+						orderDate: true,
+						selectedAt: true
+					}
+				}
+			},
+			orderBy: [{ semesterNumber: 'asc' }, { orderIndex: 'asc' }]
+		})
+		return {
+			group: assignment.group,
+			blocks: blocks.map(({ groupSelections, ...block }) => ({
+				...block,
+				academicYear: academicYearForSemester(
+					assignment.curriculum.entryYear,
+					block.semesterNumber
+				),
+				selection: groupSelections[0] ?? null
+			}))
+		}
+	}
+
+	/**
+	 * Фіксує ОК блоку «за вибором закладу» для групи наказом директора і
+	 * вносить його до РНП відповідного року (як і підсумок вибору здобувачів).
+	 * Якщо РНП ще немає — ОК потрапить туди при ініціалізації РНП.
+	 */
+	public async assignInstitutionBlock(
+		blockId: string,
+		groupId: string,
+		dto: AssignInstitutionBlockDto,
+		adminUserId: string
+	) {
+		const block = await this.prisma.electiveBlock.findUnique({
+			where: { id: blockId },
+			select: {
+				id: true,
+				name: true,
+				semesterNumber: true,
+				chosenBy: true,
+				section: { select: { versionId: true } },
+				options: { select: { id: true, name: true } }
+			}
+		})
+		if (!block) throw new NotFoundException('Блок ВК не знайдено.')
+		if (block.chosenBy !== ElectiveChooser.INSTITUTION) {
+			throw new BadRequestException(
+				'Цей блок обирають здобувачі — підсумок фіксується в кампанії вибору ВК.'
+			)
+		}
+		const assignment = await this.activeAssignment(groupId)
+		if (assignment.versionId !== block.section.versionId) {
+			throw new BadRequestException(
+				'Блок належить іншому навчальному плану, ніж план групи.'
+			)
+		}
+		const component = block.options.find(o => o.id === dto.componentId)
+		if (!component) {
+			throw new BadRequestException('Цей ОК не входить до блоку.')
+		}
+
+		const academicYear = academicYearForSemester(
+			assignment.curriculum.entryYear,
+			block.semesterNumber
+		)
+		const existing = await this.prisma.groupElectiveSelection.findUnique({
+			where: {
+				blockId_assignmentId: { blockId, assignmentId: assignment.id }
+			},
+			select: { componentId: true, component: { select: { name: true } } }
+		})
+		if (existing && existing.componentId !== dto.componentId) {
+			const inWorkingCurriculum =
+				await this.prisma.workingCurriculumComponentTerm.count({
+					where: {
+						workingCurriculum: {
+							versionId: assignment.versionId,
+							academicYear
+						},
+						componentTerm: { componentId: existing.componentId }
+					}
+				})
+			if (inWorkingCurriculum > 0) {
+				throw new BadRequestException(
+					`ОК «${existing.component.name}» уже внесено до РНП ${academicYear}. ` +
+						'Спершу приберіть його з РНП, потім змініть рішення.'
+				)
+			}
+		}
+
+		const order = {
+			orderNumber: dto.orderNumber.trim(),
+			orderDate: dto.orderDate ? new Date(dto.orderDate) : null,
+			selectedBy: adminUserId
+		}
+		await this.prisma.groupElectiveSelection.upsert({
+			where: {
+				blockId_assignmentId: { blockId, assignmentId: assignment.id }
+			},
+			create: {
+				blockId,
+				assignmentId: assignment.id,
+				componentId: dto.componentId,
+				...order
+			},
+			update: {
+				componentId: dto.componentId,
+				selectedAt: new Date(),
+				...order
+			}
+		})
+
+		const propagation = await this.propagateToWorkingCurriculum(
+			assignment.versionId,
+			academicYear,
+			dto.componentId,
+			block.semesterNumber
+		)
+		this.logger.log(
+			`[assignInstitutionBlock] Група ${assignment.group.name}, блок «${block.name}»: ` +
+				`«${component.name}», наказ №${order.orderNumber}, РНП: ${propagation.status}`
+		)
+		return {
+			componentId: component.id,
+			componentName: component.name,
+			academicYear,
+			workingCurriculum: propagation
+		}
+	}
+
+	private async activeAssignment(groupId: string) {
+		const assignment =
+			await this.prisma.groupCurriculumAssignment.findFirst({
+				where: { groupId, isActive: true, effectiveUntil: null },
+				orderBy: { effectiveFrom: 'desc' },
+				select: {
+					id: true,
+					versionId: true,
+					group: { select: { id: true, name: true } },
+					curriculum: { select: { entryYear: true } }
+				}
+			})
+		if (!assignment) {
+			throw new BadRequestException(
+				"Група не має активної прив'язки до навчального плану."
+			)
+		}
+		return assignment
+	}
+
 	// ── Campaign progress (admin dashboard) ───────────────────────────
 
 	/**
@@ -818,6 +1036,12 @@ export class ElectiveSeasonsService {
 								semesterNumber: true,
 								section: { select: { versionId: true } }
 							}
+						},
+						offerings: {
+							select: {
+								component: { select: { id: true, name: true } }
+							},
+							orderBy: { component: { name: 'asc' } }
 						}
 					}
 				}
@@ -874,8 +1098,11 @@ export class ElectiveSeasonsService {
 				blockName: string
 				semesterNumber: number
 				catalogStatus: CatalogStatus
+				offerings: Array<{ id: string; name: string }>
 			}
 			voluntaryCount: number
+			/** Не подали заяви — їм ОК призначається наказом директора */
+			withoutSelectionCount: number
 			topComponent: { id: string; name: string; count: number } | null
 			quorumReached: boolean
 			outcome: {
@@ -927,6 +1154,15 @@ export class ElectiveSeasonsService {
 					(sum, g) => sum + g._count.componentId,
 					0
 				)
+				const withSelection = groupSize
+					? await this.prisma.studentElectiveSelection.count({
+							where: {
+								seasonId: s.id,
+								studentId: { in: studentIds },
+								status: { not: SelectionStatus.CANCELLED }
+							}
+						})
+					: 0
 				let topComponent: {
 					id: string
 					name: string
@@ -957,9 +1193,14 @@ export class ElectiveSeasonsService {
 						id: s.id,
 						blockName: s.block.name,
 						semesterNumber: s.block.semesterNumber,
-						catalogStatus: s.catalogStatus
+						catalogStatus: s.catalogStatus,
+						offerings: s.offerings.map(o => o.component)
 					},
 					voluntaryCount,
+					withoutSelectionCount: Math.max(
+						0,
+						groupSize - withSelection
+					),
 					topComponent,
 					quorumReached:
 						!!topComponent &&

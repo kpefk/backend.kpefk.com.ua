@@ -4,6 +4,7 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 import {
+	ElectiveChooser,
 	IndividualPlanDeviationType,
 	SelectionMethod,
 	SelectionStatus
@@ -158,6 +159,23 @@ export class IndividualPlansService {
 				}
 			})
 
+		// Блоки «за вибором закладу»: ОК призначено групі наказом, заяв немає.
+		const institutionSelections =
+			await this.prisma.groupElectiveSelection.findMany({
+				where: {
+					assignmentId: dto.assignmentId,
+					block: {
+						chosenBy: ElectiveChooser.INSTITUTION,
+						semesterNumber: { in: yearSemesters }
+					}
+				},
+				select: {
+					componentId: true,
+					orderNumber: true,
+					block: { select: { semesterNumber: true } }
+				}
+			})
+
 		return this.prisma.studentIndividualPlan.create({
 			data: {
 				studentId: dto.studentId,
@@ -167,16 +185,25 @@ export class IndividualPlansService {
 				approvedBy,
 				approvedAt: new Date(),
 				items: {
-					create: confirmedSelections.map(sel => ({
-						componentId: sel.componentId,
-						semesterNumber: sel.season.block.semesterNumber,
-						deviationType:
-							IndividualPlanDeviationType.ELECTIVE_SELECTION,
-						notes:
-							sel.method === SelectionMethod.ASSIGNED
-								? 'Призначено наказом'
-								: 'Обрано студентом'
-					}))
+					create: [
+						...confirmedSelections.map(sel => ({
+							componentId: sel.componentId,
+							semesterNumber: sel.season.block.semesterNumber,
+							deviationType:
+								IndividualPlanDeviationType.ELECTIVE_SELECTION,
+							notes:
+								sel.method === SelectionMethod.ASSIGNED
+									? 'Призначено наказом'
+									: 'Обрано студентом'
+						})),
+						...institutionSelections.map(sel => ({
+							componentId: sel.componentId,
+							semesterNumber: sel.block.semesterNumber,
+							deviationType:
+								IndividualPlanDeviationType.ELECTIVE_SELECTION,
+							notes: `Призначено закладом (наказ №${sel.orderNumber ?? '—'})`
+						}))
+					]
 				}
 			},
 			include: PLAN_INCLUDE

@@ -22,6 +22,7 @@ import type { Request } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
+import { AssignInstitutionBlockDto } from './dto/assign-institution-block.dto'
 import { ConfirmGroupSelectionDto } from './dto/confirm-group-selection.dto'
 import { CreateCampaignDto } from './dto/create-campaign.dto'
 import { UpdateCampaignStatusDto } from './dto/update-campaign-status.dto'
@@ -156,6 +157,53 @@ export class ElectiveSeasonsController {
 			groupId,
 			dto,
 			adminId
+		)
+	}
+
+	// ── Blocks chosen by the institution (director's order) ────────────
+
+	@ApiOperation({
+		summary:
+			'(Адмін) Блоки «за вибором закладу» плану групи з поточним рішенням'
+	})
+	@ApiParam({ name: 'groupId' })
+	@Authorization(
+		'HEAD_OF_DEPARTMENT',
+		'DEPUTY_DIRECTOR',
+		'DIRECTOR',
+		'ADMINISTRATOR'
+	)
+	@Get('admin/groups/:groupId/institution-blocks')
+	@HttpCode(HttpStatus.OK)
+	public getInstitutionBlocks(@Param('groupId') groupId: string) {
+		return this.service.getInstitutionBlocks(groupId)
+	}
+
+	@ApiOperation({
+		summary:
+			'(Адмін) Призначити ОК блоку «за вибором закладу» групі наказом директора'
+	})
+	@ApiParam({ name: 'blockId' })
+	@ApiParam({ name: 'groupId' })
+	@Authorization(
+		'HEAD_OF_DEPARTMENT',
+		'DEPUTY_DIRECTOR',
+		'DIRECTOR',
+		'ADMINISTRATOR'
+	)
+	@Post('admin/blocks/:blockId/groups/:groupId/assign')
+	@HttpCode(HttpStatus.OK)
+	public assignInstitutionBlock(
+		@Req() req: Request & { user: User },
+		@Param('blockId') blockId: string,
+		@Param('groupId') groupId: string,
+		@Body() dto: AssignInstitutionBlockDto
+	) {
+		return this.service.assignInstitutionBlock(
+			blockId,
+			groupId,
+			dto,
+			req.user.id
 		)
 	}
 
