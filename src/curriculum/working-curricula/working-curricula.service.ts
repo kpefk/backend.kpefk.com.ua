@@ -20,6 +20,7 @@ import { CreateWorkingCurriculumDto } from './dto/create-working-curriculum.dto'
 import { UpdateWorkingComponentTermDto } from './dto/update-working-component-term.dto'
 import { UpdateWorkingCurriculumDto } from './dto/update-working-curriculum.dto'
 import { UpsertWorkingComponentTermDto } from './dto/upsert-working-component-term.dto'
+import { computeTermHoursPrefill, ZERO_HOURS } from './term-hours-prefill'
 
 /**
  * Межа чисельності комісії з атестації залежить від форми атестації:
@@ -444,16 +445,20 @@ export class WorkingCurriculaService {
 			)
 		}
 
+		// Стартові години — з розбивки компонента в плані (лекції, практичні,
+		// лабораторні, самостійна), пропорційно годинам семестру.
+		const prefill = await computeTermHoursPrefill(
+			this.prisma,
+			id,
+			canonicalTerms.map(t => t.id)
+		)
+
 		// Ідемпотентне створення: пропустити ті, що вже існують
 		await this.prisma.workingCurriculumComponentTerm.createMany({
 			data: canonicalTerms.map(t => ({
 				workingCurriculumId: id,
 				componentTermId: t.id,
-				lectureHours: 0,
-				practicalHours: 0,
-				labHours: 0,
-				seminarHours: 0,
-				independentHours: 0,
+				...(prefill.get(t.id) ?? ZERO_HOURS),
 				consultationHours: 0
 			})),
 			skipDuplicates: true

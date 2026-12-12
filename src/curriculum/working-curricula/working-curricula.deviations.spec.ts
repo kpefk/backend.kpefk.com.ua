@@ -274,9 +274,31 @@ describe('initializeTerms', () => {
 	it('бере семестри плану й додані саме цим РНП', async () => {
 		const { service, prisma } = makeService()
 		prisma.workingCurriculum.findUnique.mockResolvedValue(draftWc())
-		prisma.curriculumComponentTerm.findMany.mockResolvedValue([
-			{ id: 't1' }
-		])
+		prisma.curriculumComponentTerm.findMany
+			// канонічні терми РНП
+			.mockResolvedValueOnce([{ id: 't1' }])
+			// компоненти цих термів
+			.mockResolvedValueOnce([{ componentId: 'c1' }])
+			// усі терми компонентів — для частки семестру
+			.mockResolvedValueOnce([
+				{
+					id: 't1',
+					semesterNumber: 1,
+					hours: 120,
+					componentId: 'c1',
+					component: {
+						componentType: 'DISCIPLINE',
+						componentKind: 'REGULAR',
+						isRecognizedAtPlanLevel: false,
+						lectureHours: 32,
+						practicalHours: 16,
+						seminarHours: null,
+						labHours: 16,
+						selfStudyHours: 56,
+						section: { sectionType: 'PROFESSIONAL_COMPETENCY' }
+					}
+				}
+			])
 		jest.spyOn(service, 'findById').mockResolvedValue(
 			{} as Awaited<ReturnType<WorkingCurriculaService['findById']>>
 		)
@@ -292,5 +314,55 @@ describe('initializeTerms', () => {
 			{ addedByWorkingCurriculumId: null },
 			{ addedByWorkingCurriculumId: WC_ID }
 		])
+	})
+
+	it('заповнює рядки годинами з розбивки компонента в плані', async () => {
+		const { service, prisma } = makeService()
+		prisma.workingCurriculum.findUnique.mockResolvedValue(draftWc())
+		prisma.curriculumComponentTerm.findMany
+			.mockResolvedValueOnce([{ id: 't1' }])
+			.mockResolvedValueOnce([{ componentId: 'c1' }])
+			.mockResolvedValueOnce([
+				{
+					id: 't1',
+					semesterNumber: 1,
+					hours: 120,
+					componentId: 'c1',
+					component: {
+						componentType: 'DISCIPLINE',
+						componentKind: 'REGULAR',
+						isRecognizedAtPlanLevel: false,
+						lectureHours: 32,
+						practicalHours: 16,
+						seminarHours: null,
+						labHours: 16,
+						selfStudyHours: 56,
+						section: { sectionType: 'PROFESSIONAL_COMPETENCY' }
+					}
+				}
+			])
+		jest.spyOn(service, 'findById').mockResolvedValue(
+			{} as Awaited<ReturnType<WorkingCurriculaService['findById']>>
+		)
+
+		await service.initializeTerms(WC_ID)
+
+		expect(
+			prisma.workingCurriculumComponentTerm.createMany
+		).toHaveBeenCalledWith({
+			data: [
+				{
+					workingCurriculumId: WC_ID,
+					componentTermId: 't1',
+					lectureHours: 32,
+					practicalHours: 16,
+					seminarHours: 0,
+					labHours: 16,
+					independentHours: 56,
+					consultationHours: 0
+				}
+			],
+			skipDuplicates: true
+		})
 	})
 })

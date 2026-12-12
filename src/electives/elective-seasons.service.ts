@@ -11,6 +11,10 @@ import {
 	SelectionStatus
 } from '@prisma/client'
 
+import {
+	computeTermHoursPrefill,
+	ZERO_HOURS
+} from '@/curriculum/working-curricula/term-hours-prefill'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { ConfirmGroupSelectionDto } from './dto/confirm-group-selection.dto'
@@ -776,17 +780,17 @@ export class ElectiveSeasonsService {
 		})
 		if (!term) return { status: 'NO_WORKING_CURRICULUM' }
 
+		const prefill = await computeTermHoursPrefill(this.prisma, wc.id, [
+			term.id
+		])
+
 		const result =
 			await this.prisma.workingCurriculumComponentTerm.createMany({
 				data: [
 					{
 						workingCurriculumId: wc.id,
 						componentTermId: term.id,
-						lectureHours: 0,
-						practicalHours: 0,
-						labHours: 0,
-						seminarHours: 0,
-						independentHours: 0,
+						...(prefill.get(term.id) ?? ZERO_HOURS),
 						consultationHours: 0
 					}
 				],
