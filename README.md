@@ -673,7 +673,7 @@ bunx prisma studio
 | Curriculum structure | `/curriculum-versions/`, `/curriculum-sections/`, `/curriculum-components/`, `/curriculum-component-terms/`, `/curriculum-component-projections/`, `/elective-blocks/`, `/time-budget-entries/`, `/academic-calendar-entries/` | Version content |
 | Working Curricula | `/working-curricula/`, `/working-component-terms/` | Operational plans for an academic year |
 | Group Curriculum Assignments | `/group-curriculum-assignments/` | Group ↔ curriculum binding |
-| Individual plans | `/individual-plans/` | Per-student study plans per academic year |
+| Individual plans | `/individual-plans/` | Per-student study plans per academic year (created approved; `GET :id/document` — content for the printed copy; students have no access) |
 | Teacher Load | `/teacher-load/`, `/teacher-load/import/` | Load summaries, assignments, confirmation, tariff import |
 | Electives | `/electives/` | Catalog, selections, campaigns |
 | Schedule | `/schedule/` | Timetable generation and management, substitutions, `/schedule/me` |

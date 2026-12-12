@@ -89,6 +89,20 @@ export class IndividualPlansController {
 		return this.service.findByGroup(groupId, academicYear)
 	}
 
+	@ApiOperation({ summary: 'Зміст ІНП для друкованої копії' })
+	@ApiParam({ name: 'id' })
+	@Authorization(
+		UserRole.HEAD_OF_DEPARTMENT,
+		UserRole.DEPUTY_DIRECTOR,
+		UserRole.DIRECTOR,
+		UserRole.ADMINISTRATOR
+	)
+	@Get(':id/document')
+	@HttpCode(HttpStatus.OK)
+	public getDocument(@Param('id') id: string) {
+		return this.service.getDocument(id)
+	}
+
 	@ApiOperation({ summary: 'Створити ІНП для студента' })
 	@Authorization(
 		UserRole.DEPUTY_DIRECTOR,

@@ -7,7 +7,7 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 import {
-	type GradeOrigin,
+	GradeOrigin,
 	type GradeScale,
 	NationalGrade,
 	type Prisma,
@@ -87,6 +87,10 @@ export class GradesService {
 				dto.academicYear
 			)
 		}
+		await this.assertNotRecognized(
+			[dto.studentId],
+			dto.curriculumComponentTermId
+		)
 
 		const term =
 			await this.prisma.curriculumComponentTerm.findUniqueOrThrow({
@@ -235,6 +239,10 @@ export class GradesService {
 			select: { id: true }
 		})
 		const validStudentIds = new Set(students.map(s => s.id))
+		await this.assertNotRecognized(
+			dto.grades.map(g => g.studentId),
+			dto.curriculumComponentTermId
+		)
 
 		for (const g of dto.grades) {
 			if (!validStudentIds.has(g.studentId)) {
@@ -671,7 +679,7 @@ export class GradesService {
 	 * Викликається з `confirm()` модулів визнання (уже гейтяться manage-ролями),
 	 * тому НЕ перевіряє закріплення викладача (на відміну від `recordGrade`).
 	 * Приймає транзакційний клієнт — щоб генерація всіх оцінок акту була атомарною.
-	 * Заміна: наявна ACTIVE-оцінка → SUPERSEDED, нова → ACTIVE (як при перездачі).
+	 * Чинну оцінку не замінює: якщо вона вже є, акт відхиляється (409).
 	 */
 	public async recordRecognizedGrade(
 		tx: Prisma.TransactionClient,
@@ -691,7 +699,10 @@ export class GradesService {
 				controlForm: true,
 				workingTerms: WORKING_OVERRIDES_ARGS,
 				component: {
-					select: { section: { select: { sectionType: true } } }
+					select: {
+						name: true,
+						section: { select: { sectionType: true } }
+					}
 				}
 			}
 		})
@@ -708,6 +719,27 @@ export class GradesService {
 			controlForm
 		)
 
+		// Виставлену оцінку перезарахування/мобільність не замінюють: інакше
+		// результат сесії зникав би з залікової без попередження.
+		const active = await tx.semesterGrade.findFirst({
+			where: {
+				studentId: input.studentId,
+				curriculumComponentTermId: input.curriculumComponentTermId,
+				status: SemesterGradeStatus.ACTIVE
+			},
+			select: {
+				id: true,
+				nationalGrade: true,
+				finalGrade: true,
+				student: { select: { personFIO: true } }
+			}
+		})
+		if (active) {
+			throw new ConflictException(
+				`${active.student.personFIO} уже має оцінку з «${term.component.name}» (${active.finalGrade ?? active.nationalGrade}). Перезарахування чи мобільність її не замінюють: приберіть цей ОК з акту.`
+			)
+		}
+
 		const currentMax = await tx.semesterGrade.aggregate({
 			where: {
 				studentId: input.studentId,
@@ -716,27 +748,6 @@ export class GradesService {
 			_max: { attempt: true }
 		})
 		const prevAttempt = currentMax._max.attempt ?? 0
-
-		let previousActiveId: string | null = null
-		if (prevAttempt > 0) {
-			const prevActive = await tx.semesterGrade.findFirst({
-				where: {
-					studentId: input.studentId,
-					curriculumComponentTermId: input.curriculumComponentTermId,
-					status: SemesterGradeStatus.ACTIVE
-				},
-				select: { id: true }
-			})
-			previousActiveId = prevActive?.id ?? null
-			await tx.semesterGrade.updateMany({
-				where: {
-					studentId: input.studentId,
-					curriculumComponentTermId: input.curriculumComponentTermId,
-					status: SemesterGradeStatus.ACTIVE
-				},
-				data: { status: SemesterGradeStatus.SUPERSEDED }
-			})
-		}
 
 		const created = await tx.semesterGrade.create({
 			data: {
@@ -750,7 +761,8 @@ export class GradesService {
 				attempt: prevAttempt + 1,
 				status: SemesterGradeStatus.ACTIVE,
 				origin: input.origin,
-				previousAttemptId: previousActiveId,
+				// Чинної оцінки немає (див. вище) — замінювати нічого.
+				previousAttemptId: null,
 				recordedById: input.actorUserId
 			},
 			select: { id: true }
@@ -777,6 +789,30 @@ export class GradesService {
 				where: { id: grade.previousAttemptId },
 				data: { status: SemesterGradeStatus.ACTIVE }
 			})
+		}
+	}
+
+	/**
+	 * Перезараховану чи визнану за мобільністю оцінку не змінюють вручну:
+	 * вона спирається на акт, тож змінюється лише скасуванням акту.
+	 */
+	private async assertNotRecognized(
+		studentIds: string[],
+		componentTermId: string
+	): Promise<void> {
+		const locked = await this.prisma.semesterGrade.findMany({
+			where: {
+				studentId: { in: studentIds },
+				curriculumComponentTermId: componentTermId,
+				status: SemesterGradeStatus.ACTIVE,
+				origin: { not: GradeOrigin.REGULAR }
+			},
+			select: { student: { select: { personFIO: true } } }
+		})
+		if (locked.length > 0) {
+			throw new ConflictException(
+				`Оцінку перезараховано або визнано за мобільністю, змінити її можна лише скасувавши акт: ${locked.map(l => l.student.personFIO).join(', ')}.`
+			)
 		}
 	}
 

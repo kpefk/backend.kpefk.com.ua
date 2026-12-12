@@ -12,12 +12,18 @@ import {
 
 import { academicYearOf } from '@/attendance/attendance.calendar'
 import { semestersForAcademicYear } from '@/electives/elective-seasons.service'
+import { contingentStudentWhere } from '@/libs/common/active-student'
 import { PrismaService } from '@/prisma/prisma.service'
 import { isValidAcademicYear } from '@/schedule/schedule.constants'
 
 import { CreateIndividualPlanDto } from './dto/create-individual-plan.dto'
 import { CreatePlanItemDto } from './dto/create-plan-item.dto'
 import { UpdatePlanItemDto } from './dto/update-plan-item.dto'
+import type {
+	IndividualPlanDocument,
+	IndividualPlanDocumentRow
+} from './individual-plan-document'
+import { DEVIATION_LABELS } from './individual-plan-document'
 
 /** Навчальний рік запиту або поточний; формат "2025-2026". */
 function resolveAcademicYear(academicYear?: string): string {
@@ -235,8 +241,9 @@ export class IndividualPlansService {
 			)
 		}
 
+		// Лише контингент: відрахованим і випускникам ІНП нового року не потрібен.
 		const students = await this.prisma.student.findMany({
-			where: { groupId } as never,
+			where: { groupId, ...contingentStudentWhere() },
 			select: { id: true }
 		})
 
@@ -354,5 +361,211 @@ export class IndividualPlansService {
 		return this.prisma.studentIndividualPlan.delete({
 			where: { id: planId }
 		})
+	}
+
+	/**
+	 * Зміст ІНП для друкованої копії: ОК робочого навчального плану групи на рік
+	 * (без вибіркових, яких здобувач не має в ІНП) + записи ІНП (вибір ВК,
+	 * перезарахування, перездачі тощо). Без РНП — семестри навчального плану.
+	 */
+	public async getDocument(planId: string): Promise<IndividualPlanDocument> {
+		const plan = await this.prisma.studentIndividualPlan.findUnique({
+			where: { id: planId },
+			include: {
+				student: {
+					select: {
+						personFIO: true,
+						fullSpecialityName: true,
+						studyProgramName: true,
+						educationFormName: true,
+						courseName: true
+					}
+				},
+				assignment: {
+					select: {
+						versionId: true,
+						group: { select: { name: true } },
+						curriculum: { select: { entryYear: true } }
+					}
+				},
+				items: {
+					include: {
+						component: {
+							select: { code: true, name: true, totalEcts: true }
+						}
+					}
+				}
+			}
+		})
+		if (!plan) throw new NotFoundException('ІНП не знайдено.')
+
+		const semesters = semestersForAcademicYear(
+			plan.assignment.curriculum.entryYear,
+			plan.academicYear
+		)
+		const itemKeys = new Set(
+			plan.items.map(i => `${i.componentId}:${i.semesterNumber}`)
+		)
+		const rows = await this.planRows(
+			plan.assignment.versionId,
+			plan.academicYear,
+			semesters
+		)
+		const byKey = new Map<string, IndividualPlanDocumentRow>()
+		for (const row of rows) {
+			// Вибіркові ОК потрапляють до копії лише через запис ІНП здобувача.
+			if (row.isElective && !itemKeys.has(row.key)) continue
+			byKey.set(row.key, row.data)
+		}
+
+		for (const item of plan.items) {
+			const key = `${item.componentId}:${item.semesterNumber}`
+			const note = [DEVIATION_LABELS[item.deviationType], item.notes]
+				.filter((v): v is string => !!v)
+				.join(': ')
+			const existing = byKey.get(key)
+			if (existing) {
+				existing.notes = [existing.notes, note]
+					.filter(Boolean)
+					.join('; ')
+				continue
+			}
+			const term = await this.prisma.curriculumComponentTerm.findFirst({
+				where: {
+					componentId: item.componentId,
+					semesterNumber: item.semesterNumber
+				},
+				select: { ects: true, hours: true, controlForm: true }
+			})
+			byKey.set(key, {
+				semesterNumber: item.semesterNumber,
+				code: item.component.code,
+				name: item.component.name,
+				ects: Number(term?.ects ?? item.component.totalEcts),
+				hours: term?.hours ?? null,
+				controlForm: term?.controlForm ?? null,
+				notes: note
+			})
+		}
+
+		const all = [...byKey.values()].sort(
+			(a, b) =>
+				a.semesterNumber - b.semesterNumber ||
+				(a.code ?? '').localeCompare(b.code ?? '', 'uk', {
+					numeric: true
+				}) ||
+				a.name.localeCompare(b.name, 'uk')
+		)
+		const semesterNumbers = [
+			...new Set([...semesters, ...all.map(r => r.semesterNumber)])
+		].sort((a, b) => a - b)
+
+		return {
+			planId: plan.id,
+			academicYear: plan.academicYear,
+			approvedAt: plan.approvedAt,
+			student: {
+				fullName: plan.student.personFIO,
+				group: plan.assignment.group.name,
+				speciality: plan.student.fullSpecialityName,
+				program: plan.student.studyProgramName,
+				educationForm: plan.student.educationFormName,
+				course: plan.student.courseName
+			},
+			semesters: semesterNumbers.map(semesterNumber => {
+				const semRows = all.filter(
+					r => r.semesterNumber === semesterNumber
+				)
+				return {
+					semesterNumber,
+					rows: semRows,
+					totalEcts: semRows.reduce((sum, r) => sum + r.ects, 0)
+				}
+			}),
+			totalEcts: all.reduce((sum, r) => sum + r.ects, 0)
+		}
+	}
+
+	/** Рядки РНП року, а за його відсутності — терміни навчального плану. */
+	private async planRows(
+		versionId: string,
+		academicYear: string,
+		semesters: number[]
+	): Promise<
+		{ key: string; isElective: boolean; data: IndividualPlanDocumentRow }[]
+	> {
+		const componentSelect = {
+			code: true,
+			name: true,
+			electiveBlockId: true
+		} as const
+		const working = await this.prisma.workingCurriculum.findUnique({
+			where: { versionId_academicYear: { versionId, academicYear } },
+			select: {
+				componentTerms: {
+					select: {
+						ects: true,
+						controlForm: true,
+						displayName: true,
+						componentTerm: {
+							select: {
+								componentId: true,
+								semesterNumber: true,
+								ects: true,
+								hours: true,
+								controlForm: true,
+								component: { select: componentSelect }
+							}
+						}
+					}
+				}
+			}
+		})
+		if (working) {
+			return working.componentTerms.map(wt => {
+				const t = wt.componentTerm
+				return {
+					key: `${t.componentId}:${t.semesterNumber}`,
+					isElective: t.component.electiveBlockId !== null,
+					data: {
+						semesterNumber: t.semesterNumber,
+						code: t.component.code,
+						name: wt.displayName ?? t.component.name,
+						ects: Number(wt.ects ?? t.ects),
+						hours: t.hours,
+						controlForm: wt.controlForm ?? t.controlForm,
+						notes: ''
+					}
+				}
+			})
+		}
+		const terms = await this.prisma.curriculumComponentTerm.findMany({
+			where: {
+				semesterNumber: { in: semesters },
+				addedByWorkingCurriculumId: null,
+				component: { section: { versionId } }
+			},
+			select: {
+				componentId: true,
+				semesterNumber: true,
+				ects: true,
+				hours: true,
+				controlForm: true,
+				component: { select: componentSelect }
+			}
+		})
+		return terms.map(t => ({
+			key: `${t.componentId}:${t.semesterNumber}`,
+			isElective: t.component.electiveBlockId !== null,
+			data: {
+				semesterNumber: t.semesterNumber,
+				code: t.component.code,
+				name: t.component.name,
+				ects: Number(t.ects),
+				hours: t.hours,
+				controlForm: t.controlForm,
+				notes: ''
+			}
+		}))
 	}
 }
