@@ -71,8 +71,6 @@ async function buildGroupMeta(
 	studyProgramName: string | null
 	/** Вступ на основі (ЄДЕБО) — визначає, який навчальний план потрібен групі */
 	baseQualificationName: string | null
-	/** Рік ліцензійних обсягів — рік вступу когорти */
-	licenseYear: number | null
 	studentsCount: number
 	modifyDate: Date | null
 }> {
@@ -88,7 +86,6 @@ async function buildGroupMeta(
 				fullSpecialityName: true,
 				studyProgramName: true,
 				baseQualificationName: true,
-				licenseYear: true,
 				modifyDate: true
 			},
 			orderBy: { createdAt: 'asc' }
@@ -106,7 +103,6 @@ async function buildGroupMeta(
 		fullSpecialityName: representative?.fullSpecialityName ?? null,
 		studyProgramName: representative?.studyProgramName ?? null,
 		baseQualificationName: representative?.baseQualificationName ?? null,
-		licenseYear: representative?.licenseYear ?? null,
 		studentsCount,
 		modifyDate: representative?.modifyDate ?? null
 	}
