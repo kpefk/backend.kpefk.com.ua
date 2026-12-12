@@ -1,85 +1,35 @@
-import { GroupChangeReason } from '@prisma/client'
-
-/** Перехід когорти: стара група → група, куди перейшла більшість. */
-export interface CohortTransfer {
-	fromGroupId: string
-	toGroupId: string
-}
-
-/** Переміщення студента, з якого виводиться перехід когорти. */
-export interface CohortMove {
-	fromGroupId: string | null
-	toGroupId: string
-	reason: GroupChangeReason
-}
-
 /**
- * Пари «стара група → нова група» для масових переведень (COURSE_PROMOTION).
- * Ціль — група, куди перейшла найбільша частина переведених студентів.
+ * Куди перейшла когорта навчального плану.
+ *
+ * У ЄДЕБО переведення на курс і зміна групи — дві окремі дії над довільною
+ * вибіркою карток («Перевести на курс», «Встановити групу»). Тому когорта може
+ * переходити частинами за кілька синхронізацій, а молодший курс — потрапити
+ * в нову групу раніше, ніж звідти пішов старший. Рішення приймається за
+ * станом, а не за подією однієї синхронізації.
+ *
+ * @param inGroup — скільки студентів когорти досі в групі плану
+ * @param movedTo — скільки студентів когорти, що вийшли з цієї групи, зараз
+ *   у кожній іншій групі
+ * @returns група, куди перейшла більшість когорти, або null
  */
-export function detectCohortTransfers(
-	moves: readonly CohortMove[]
-): CohortTransfer[] {
-	const flows = new Map<string, Map<string, number>>()
-	for (const move of moves) {
-		if (move.reason !== GroupChangeReason.COURSE_PROMOTION) continue
-		if (move.fromGroupId === null || move.fromGroupId === move.toGroupId)
-			continue
-		const targets = flows.get(move.fromGroupId) ?? new Map<string, number>()
-		targets.set(move.toGroupId, (targets.get(move.toGroupId) ?? 0) + 1)
-		flows.set(move.fromGroupId, targets)
-	}
-
-	const transfers: CohortTransfer[] = []
-	for (const [fromGroupId, targets] of flows) {
-		let best: string | null = null
-		let bestCount = 0
-		for (const [toGroupId, count] of targets) {
-			if (count > bestCount) {
-				best = toGroupId
-				bestCount = count
-			}
+export function decideCohortTarget(
+	inGroup: number,
+	movedTo: ReadonlyMap<string, number>
+): string | null {
+	let best: string | null = null
+	let bestCount = 0
+	let moved = 0
+	for (const [groupId, count] of movedTo) {
+		moved += count
+		if (count > bestCount) {
+			best = groupId
+			bestCount = count
 		}
-		if (best !== null) transfers.push({ fromGroupId, toGroupId: best })
 	}
-	return transfers
-}
-
-/**
- * Порядок перенесення: група спершу віддає свої атрибути наступному курсу,
- * а вже потім приймає атрибути молодшої когорти (ПІ-21 → ПІ-31 раніше,
- * ніж ПІ-11 → ПІ-21). Ланцюги, що замикаються в цикл, не переносяться.
- */
-export function orderCohortTransfers(transfers: readonly CohortTransfer[]): {
-	ordered: CohortTransfer[]
-	cyclic: CohortTransfer[]
-} {
-	const bySource = new Map(transfers.map(t => [t.fromGroupId, t] as const))
-	const ordered: CohortTransfer[] = []
-	const cyclic: CohortTransfer[] = []
-	const done = new Set<string>()
-
-	for (const start of transfers) {
-		if (done.has(start.fromGroupId)) continue
-		// Іти ланцюгом уперед, доки ціль ще щось віддає.
-		const chain: CohortTransfer[] = []
-		const onChain = new Set<string>()
-		let current: CohortTransfer | undefined = start
-		let isCycle = false
-		while (current && !done.has(current.fromGroupId)) {
-			if (onChain.has(current.fromGroupId)) {
-				isCycle = true
-				break
-			}
-			onChain.add(current.fromGroupId)
-			chain.push(current)
-			current = bySource.get(current.toGroupId)
-		}
-		for (const t of chain) done.add(t.fromGroupId)
-		if (isCycle) cyclic.push(...chain)
-		else ordered.push(...chain.reverse())
-	}
-	return { ordered, cyclic }
+	if (best === null) return null
+	const total = inGroup + moved
+	// Більшість когорти — в одній новій групі, і там її більше, ніж лишилось.
+	return bestCount > inGroup && bestCount * 2 > total ? best : null
 }
 
 /**

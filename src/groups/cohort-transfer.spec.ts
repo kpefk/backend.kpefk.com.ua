@@ -1,76 +1,28 @@
-import { GroupChangeReason } from '@prisma/client'
+import { decideCohortTarget, promotionAcademicYear } from './cohort-transfer'
 
-import {
-	detectCohortTransfers,
-	orderCohortTransfers,
-	promotionAcademicYear
-} from './cohort-transfer'
+const moved = (entries: Record<string, number>) =>
+	new Map(Object.entries(entries))
 
-const promo = (from: string, to: string) => ({
-	fromGroupId: from,
-	toGroupId: to,
-	reason: GroupChangeReason.COURSE_PROMOTION
-})
-
-describe('detectCohortTransfers', () => {
-	it('бере ціль, куди перейшла більшість', () => {
-		expect(
-			detectCohortTransfers([
-				promo('pi11', 'pi21'),
-				promo('pi11', 'pi21'),
-				promo('pi11', 'pi22')
-			])
-		).toEqual([{ fromGroupId: 'pi11', toGroupId: 'pi21' }])
+describe('decideCohortTarget', () => {
+	it('вся когорта перейшла в одну групу', () => {
+		expect(decideCohortTarget(0, moved({ pi21: 14 }))).toBe('pi21')
 	})
 
-	it('ігнорує індивідуальні переведення й перше призначення', () => {
-		expect(
-			detectCohortTransfers([
-				{
-					fromGroupId: 'a',
-					toGroupId: 'b',
-					reason: GroupChangeReason.TRANSFER
-				},
-				{
-					fromGroupId: null,
-					toGroupId: 'b',
-					reason: GroupChangeReason.EDEBO_SYNC
-				}
-			])
-		).toEqual([])
-	})
-})
-
-describe('orderCohortTransfers', () => {
-	it('старший курс віддає раніше, ніж приймає молодший', () => {
-		const { ordered, cyclic } = orderCohortTransfers([
-			{ fromGroupId: 'pi11', toGroupId: 'pi21' },
-			{ fromGroupId: 'pi21', toGroupId: 'pi31' },
-			{ fromGroupId: 'fk11', toGroupId: 'fk21' }
-		])
-		expect(ordered.map(t => t.fromGroupId)).toEqual([
-			'pi21',
-			'pi11',
-			'fk11'
-		])
-		expect(cyclic).toEqual([])
+	it('перейшла більшість, кілька лишилось (повтор курсу, відраховані без оновлення)', () => {
+		expect(decideCohortTarget(3, moved({ pi21: 20 }))).toBe('pi21')
 	})
 
-	it('порядок не залежить від порядку вхідних пар', () => {
-		const { ordered } = orderCohortTransfers([
-			{ fromGroupId: 'pi21', toGroupId: 'pi31' },
-			{ fromGroupId: 'pi11', toGroupId: 'pi21' }
-		])
-		expect(ordered.map(t => t.fromGroupId)).toEqual(['pi21', 'pi11'])
+	it('перейшла менша частина — ще чекаємо (ЄДЕБО переводить вибірками)', () => {
+		expect(decideCohortTarget(15, moved({ pi21: 10 }))).toBeNull()
 	})
 
-	it('цикл не переноситься', () => {
-		const { ordered, cyclic } = orderCohortTransfers([
-			{ fromGroupId: 'a', toGroupId: 'b' },
-			{ fromGroupId: 'b', toGroupId: 'a' }
-		])
-		expect(ordered).toEqual([])
-		expect(cyclic).toHaveLength(2)
+	it('когорта розділилась навпіл — не вгадуємо', () => {
+		expect(decideCohortTarget(0, moved({ pi21: 12, pi22: 12 }))).toBeNull()
+	})
+
+	it('ніхто не переходив', () => {
+		expect(decideCohortTarget(25, moved({}))).toBeNull()
+		expect(decideCohortTarget(0, moved({}))).toBeNull()
 	})
 })
 
