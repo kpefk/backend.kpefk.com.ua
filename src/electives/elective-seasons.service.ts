@@ -4,7 +4,12 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { CatalogStatus, SelectionMethod, SelectionStatus } from '@prisma/client'
+import {
+	CatalogStatus,
+	ElectiveChooser,
+	SelectionMethod,
+	SelectionStatus
+} from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -253,7 +258,9 @@ export class ElectiveSeasonsService {
 		}
 
 		// Усі слоти ВК у системі — для діагностики розривів «версія/семестр»
+		// Блоки «за вибором закладу» не відкриваються для вибору здобувачами.
 		const allBlocks = await this.prisma.electiveBlock.findMany({
+			where: { chosenBy: ElectiveChooser.STUDENT },
 			select: {
 				id: true,
 				semesterNumber: true,
@@ -315,6 +322,7 @@ export class ElectiveSeasonsService {
 				? []
 				: await this.prisma.electiveBlock.findMany({
 						where: {
+							chosenBy: ElectiveChooser.STUDENT,
 							OR: [...semestersByVersion.entries()].map(
 								([versionId, semesters]) => ({
 									section: { versionId },

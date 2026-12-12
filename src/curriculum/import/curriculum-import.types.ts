@@ -33,6 +33,13 @@ export interface ParsedComponent {
 	integratedWithCode: string | null
 	/** true для рядків-заглушок альтернатив «Дисципліна 2/3» з «*». */
 	isElectivePlaceholder: boolean
+	/**
+	 * Компонент перезараховано на рівні плану для всієї когорти (напр. практика
+	 * за дипломом кваліфікованого робітника); може мати 0 ЄКТС.
+	 */
+	isRecognizedAtPlanLevel?: boolean
+	/** Підстава перезарахування на рівні плану. */
+	recognitionNote?: string | null
 	/** true якщо рядок належить вибірковому блоку (ВК…). */
 	isElective: boolean
 	/** Код вибіркового блоку, до якого належить альтернатива ("ВК1" …), якщо є. */
@@ -42,6 +49,12 @@ export interface ParsedComponent {
 	examSemesters: number[]
 	/** Семестри з заліком (колонка «Заліки»). */
 	creditSemesters: number[]
+	/**
+	 * Семестри з диференційованим заліком (окрема колонка «Диф. заліки» або
+	 * позначка «д» у колонці заліків, напр. «4д»). Необовʼязкове — JSON попередніх
+	 * версій парсера цього поля не має.
+	 */
+	gradedCreditSemesters?: number[]
 	/** Семестри з курсовою роботою/проєктом (колонка «Курсові»). */
 	courseWorkSemesters: number[]
 	/** Сирий текст колонки екзаменів, якщо містить не лише цифри (напр. «4ДПА»). */
@@ -92,6 +105,24 @@ export interface ParsedTimeBudgetRow {
 	totalWeeks: number | null
 }
 
+/**
+ * Правило вибору у вибірковому блоці (ВКn). Парсер .xls КПЕФК його не заповнює
+ * (у плані КПЕФК кожен блок — «обрати 1»); задається на кроці перегляду імпорту
+ * для планів, де здобувач обирає кілька дисциплін з відкритого переліку.
+ */
+export interface ParsedElectiveBlockRule {
+	/** Код блоку — збігається з `ParsedComponent.electiveGroupCode`. */
+	groupCode: string
+	/** Мінімум дисциплін, які обирає здобувач. */
+	minSelections: number
+	/** Максимум дисциплін, які обирає здобувач (входить в обсяг ОПП). */
+	maxSelections: number
+	/** Обсяг вибору в кредитах, якщо ОПП задає вибір кредитами («24 кредити з переліку»). */
+	selectionEcts?: number | null
+	/** Хто обирає; за замовчуванням здобувач. */
+	chosenBy?: 'STUDENT' | 'INSTITUTION'
+}
+
 /** Повний результат парсингу одного файлу. */
 export interface ParsedCurriculum {
 	meta: {
@@ -104,6 +135,8 @@ export interface ParsedCurriculum {
 	semesters: ParsedSemester[]
 	sections: ParsedSection[]
 	timeBudget: ParsedTimeBudgetRow[]
+	/** Правила вибору вибіркових блоків; блок без правила — «обрати 1». */
+	electiveBlocks?: ParsedElectiveBlockRule[]
 	/** Нежорсткі попередження (SOFT WARN): незвіряні суми, невпізнані рядки тощо. */
 	warnings: string[]
 }

@@ -35,8 +35,13 @@ import { IndividualPlansService } from './individual-plans.service'
 export class IndividualPlansController {
 	public constructor(private readonly service: IndividualPlansService) {}
 
-	@ApiOperation({ summary: 'ІНП студента' })
+	@ApiOperation({ summary: 'ІНП студента на навчальний рік' })
 	@ApiQuery({ name: 'studentId', required: true })
+	@ApiQuery({
+		name: 'academicYear',
+		required: false,
+		description: '"2025-2026"; без нього — поточний навчальний рік'
+	})
 	@Authorization(
 		UserRole.HEAD_OF_DEPARTMENT,
 		UserRole.DEPUTY_DIRECTOR,
@@ -45,12 +50,30 @@ export class IndividualPlansController {
 	)
 	@Get('by-student')
 	@HttpCode(HttpStatus.OK)
-	public findByStudent(@Query('studentId') studentId: string) {
-		return this.service.findByStudent(studentId)
+	public findByStudent(
+		@Query('studentId') studentId: string,
+		@Query('academicYear') academicYear?: string
+	) {
+		return this.service.findByStudent(studentId, academicYear)
 	}
 
-	@ApiOperation({ summary: 'ІНП усіх студентів групи' })
+	@ApiOperation({ summary: 'Усі ІНП студента за навчальними роками' })
+	@ApiQuery({ name: 'studentId', required: true })
+	@Authorization(
+		UserRole.HEAD_OF_DEPARTMENT,
+		UserRole.DEPUTY_DIRECTOR,
+		UserRole.DIRECTOR,
+		UserRole.ADMINISTRATOR
+	)
+	@Get('by-student/history')
+	@HttpCode(HttpStatus.OK)
+	public findHistoryByStudent(@Query('studentId') studentId: string) {
+		return this.service.findHistoryByStudent(studentId)
+	}
+
+	@ApiOperation({ summary: 'ІНП усіх студентів групи на навчальний рік' })
 	@ApiQuery({ name: 'groupId', required: true })
+	@ApiQuery({ name: 'academicYear', required: false })
 	@Authorization(
 		UserRole.HEAD_OF_DEPARTMENT,
 		UserRole.DEPUTY_DIRECTOR,
@@ -59,8 +82,11 @@ export class IndividualPlansController {
 	)
 	@Get('by-group')
 	@HttpCode(HttpStatus.OK)
-	public findByGroup(@Query('groupId') groupId: string) {
-		return this.service.findByGroup(groupId)
+	public findByGroup(
+		@Query('groupId') groupId: string,
+		@Query('academicYear') academicYear?: string
+	) {
+		return this.service.findByGroup(groupId, academicYear)
 	}
 
 	@ApiOperation({ summary: 'Створити ІНП для студента' })
@@ -81,6 +107,7 @@ export class IndividualPlansController {
 	@ApiOperation({ summary: 'Масове створення ІНП для групи (§3.11)' })
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'assignmentId', required: true })
+	@ApiQuery({ name: 'academicYear', required: false })
 	@Authorization(
 		UserRole.DEPUTY_DIRECTOR,
 		UserRole.DIRECTOR,
@@ -91,9 +118,15 @@ export class IndividualPlansController {
 	public generateForGroup(
 		@Req() req: Request & { user: { id: string } },
 		@Query('groupId') groupId: string,
-		@Query('assignmentId') assignmentId: string
+		@Query('assignmentId') assignmentId: string,
+		@Query('academicYear') academicYear?: string
 	) {
-		return this.service.generateForGroup(groupId, assignmentId, req.user.id)
+		return this.service.generateForGroup(
+			groupId,
+			assignmentId,
+			req.user.id,
+			academicYear
+		)
 	}
 
 	@ApiOperation({ summary: 'Додати запис до ІНП' })

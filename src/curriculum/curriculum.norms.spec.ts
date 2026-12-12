@@ -547,29 +547,205 @@ describe('кредити під контрольні заходи (Наказ М
 // ─── Річне навантаження ───────────────────────────────────────────────────────
 
 describe('річне навантаження (Наказ МОН № 510, п. 9.3)', () => {
+	/** Компонент з рівномірним розподілом кредитів по семестрах. */
+	function spread(
+		ectsPerSemester: number,
+		semesters: number[],
+		overrides: Partial<NormComponentInput> = {}
+	): NormComponentInput {
+		return component({
+			totalEcts: ectsPerSemester * semesters.length,
+			terms: semesters.map(semesterNumber => ({
+				semesterNumber,
+				ects: ectsPerSemester,
+				hours: ectsPerSemester * NORM_HOURS_PER_ECTS,
+				controlForm: null,
+				hasCourseWork: false,
+				hasCourseProject: false
+			})),
+			...overrides
+		})
+	}
+
 	it('норма — 60 кредитів на рік', () => {
 		expect(NORM_ECTS_PER_YEAR).toBe(60)
 	})
 
-	it('180 ЄКТС за 36 місяців = 60/рік — без зауважень', () => {
+	it('без розподілу по семестрах — не перевіряється', () => {
 		expect(codes(baseInput())).not.toContain('ANNUAL_ECTS_OFF_NORM')
 	})
 
-	it('180 ЄКТС за 24 місяці = 90/рік — попередження', () => {
-		const input = baseInput({ studyDurationMonths: 24 })
-		expect(
-			validateCurriculumNorms(input).find(
-				f => f.code === 'ANNUAL_ECTS_OFF_NORM'
-			)?.severity
-		).toBe('WARN')
+	it('по 60 ЄКТС за кожен із трьох років — без зауважень', () => {
+		const input = baseInput({
+			components: [spread(30, [1, 2, 3, 4, 5, 6])]
+		})
+		expect(codes(input)).not.toContain('ANNUAL_ECTS_OFF_NORM')
+	})
+
+	it('перекіс між роками — попередження з номером року', () => {
+		const input = baseInput({
+			components: [
+				spread(45, [1, 2]),
+				spread(30, [3, 4]),
+				spread(15, [5, 6])
+			]
+		})
+		const messages = validateCurriculumNorms(input)
+			.filter(f => f.code === 'ANNUAL_ECTS_OFF_NORM')
+			.map(f => f.message)
+		expect(messages).toHaveLength(2)
+		expect(messages[0]).toContain('1-й рік')
+		expect(messages[1]).toContain('3-й рік')
+	})
+
+	it('1 р. 10 міс.: другий рік має пропорційну норму 50 ЄКТС', () => {
+		const input = baseInput({
+			declaredTotalEcts: 110,
+			normativeEcts: null,
+			studyDurationMonths: 22,
+			components: [spread(30, [1, 2]), spread(25, [3, 4])]
+		})
+		expect(codes(input)).not.toContain('ANNUAL_ECTS_OFF_NORM')
+	})
+
+	it('вступ на основі 9 класів: роки з ПЗСО не перевіряються', () => {
+		const input = baseInput({
+			admissionBasis: 'AFTER_9TH_GRADE',
+			components: [
+				spread(0, [1, 2], { sectionType: 'SECONDARY_EDUCATION' }),
+				spread(10, [1, 2]),
+				spread(30, [3, 4, 5, 6])
+			]
+		})
+		expect(codes(input)).not.toContain('ANNUAL_ECTS_OFF_NORM')
+	})
+
+	it('перезараховані на рівні плану компоненти не входять у навантаження', () => {
+		const input = baseInput({
+			components: [
+				spread(30, [1, 2, 3, 4, 5, 6]),
+				spread(10, [1, 2], { isRecognizedAtPlanLevel: true })
+			]
+		})
+		expect(codes(input)).not.toContain('ANNUAL_ECTS_OFF_NORM')
 	})
 
 	it('для заочної форми норма 60/рік не застосовується', () => {
 		const input = baseInput({
-			studyDurationMonths: 24,
-			educationForm: 'PART_TIME'
+			educationForm: 'PART_TIME',
+			components: [spread(45, [1, 2]), spread(15, [3, 4, 5, 6])]
 		})
 		expect(codes(input)).not.toContain('ANNUAL_ECTS_OFF_NORM')
+	})
+})
+
+describe('вибіркові блоки: кредити і вибір закладу (Наказ МОН № 510, п. 5.8)', () => {
+	it('обсяг вибору в кредитах замість кількості × середнього', () => {
+		const input = baseInput({
+			components: [
+				component({ code: 'ОК 1', totalEcts: 156 }),
+				...[4, 6, 8, 10, 12, 8].map((ects, i) =>
+					component({
+						code: `ВК ${i + 1}`,
+						totalEcts: ects,
+						isMandatory: false,
+						sectionType: 'ELECTIVE',
+						electiveBlockId: 'b1'
+					})
+				)
+			],
+			electiveBlocks: [
+				{
+					id: 'b1',
+					name: 'Вибіркові',
+					maxSelections: 3,
+					optionEcts: [4, 6, 8, 10, 12, 8],
+					selectionEcts: 24
+				}
+			]
+		})
+		expect(codes(input)).not.toContain('ECTS_SUM_MISMATCH')
+		expect(codes(input)).not.toContain('ELECTIVE_SHARE_BELOW_MIN')
+	})
+
+	it('вибір закладу не зараховується у 10 % вільного вибору', () => {
+		const input = baseInput({
+			components: [
+				component({ code: 'ОК 1', totalEcts: 162 }),
+				...[6, 6, 6].map((ects, i) =>
+					component({
+						code: `ВК ${i + 1}`,
+						totalEcts: ects,
+						isMandatory: false,
+						sectionType: 'ELECTIVE',
+						electiveBlockId: 'b1'
+					})
+				)
+			],
+			electiveBlocks: [
+				{
+					id: 'b1',
+					name: 'За вибором закладу',
+					maxSelections: 3,
+					optionEcts: [6, 6, 6],
+					chosenBy: 'INSTITUTION'
+				}
+			]
+		})
+		expect(codes(input)).toContain('ELECTIVE_SHARE_BELOW_MIN')
+		expect(codes(input)).not.toContain('ELECTIVE_BLOCK_OFFER_TOO_NARROW')
+	})
+})
+
+describe('скорочений строк (стандарт ФПО, розд. 3)', () => {
+	it('кваліфікований робітник: 120 з нормативних 180 — без блоку', () => {
+		const input = baseInput({
+			admissionBasis: 'QUALIFIED_WORKER',
+			declaredTotalEcts: 120,
+			components: [
+				component({ code: 'ОК 1', totalEcts: 108 }),
+				component({
+					code: 'ВК 1',
+					totalEcts: 12,
+					isMandatory: false,
+					sectionType: 'ELECTIVE'
+				})
+			]
+		})
+		expect(codes(input)).not.toContain('STANDARD_ECTS_MISMATCH')
+		expect(codes(input)).not.toContain('SHORTENED_ECTS_OUT_OF_RANGE')
+	})
+
+	it('менше половини нормативного обсягу — блок', () => {
+		const input = baseInput({
+			admissionBasis: 'QUALIFIED_WORKER',
+			declaredTotalEcts: 80,
+			components: [
+				component({ code: 'ОК 1', totalEcts: 72 }),
+				component({
+					code: 'ВК 1',
+					totalEcts: 8,
+					isMandatory: false,
+					sectionType: 'ELECTIVE'
+				})
+			]
+		})
+		expect(codes(input)).toContain('SHORTENED_ECTS_OUT_OF_RANGE')
+	})
+
+	it('перезарахований компонент з 0 ЄКТС не дає помилки годин', () => {
+		const input = baseInput({
+			components: [
+				...baseInput().components,
+				component({
+					code: 'ОК 9',
+					totalEcts: 0,
+					totalHours: 90,
+					isRecognizedAtPlanLevel: true
+				})
+			]
+		})
+		expect(codes(input)).not.toContain('COMPONENT_HOURS_ECTS_MISMATCH')
 	})
 })
 

@@ -9,11 +9,25 @@ import {
 	SelectionStatus
 } from '@prisma/client'
 
+import { academicYearOf } from '@/attendance/attendance.calendar'
+import { semestersForAcademicYear } from '@/electives/elective-seasons.service'
 import { PrismaService } from '@/prisma/prisma.service'
+import { isValidAcademicYear } from '@/schedule/schedule.constants'
 
 import { CreateIndividualPlanDto } from './dto/create-individual-plan.dto'
 import { CreatePlanItemDto } from './dto/create-plan-item.dto'
 import { UpdatePlanItemDto } from './dto/update-plan-item.dto'
+
+/** Навчальний рік запиту або поточний; формат "2025-2026". */
+function resolveAcademicYear(academicYear?: string): string {
+	if (academicYear === undefined || academicYear === '')
+		return academicYearOf(new Date())
+	if (!isValidAcademicYear(academicYear))
+		throw new BadRequestException(
+			'Навчальний рік має бути у форматі «2025-2026».'
+		)
+	return academicYear
+}
 
 const PLAN_INCLUDE = {
 	student: { select: { id: true, personFIO: true } },
@@ -40,17 +54,36 @@ const PLAN_INCLUDE = {
 export class IndividualPlansService {
 	public constructor(private readonly prisma: PrismaService) {}
 
-	public async findByStudent(studentId: string) {
+	/**
+	 * ІНП студента на навчальний рік (Наказ МОН № 510, п. 5.12 — ІНП складається
+	 * на кожен навчальний рік). Без року — поточний навчальний рік.
+	 */
+	public async findByStudent(studentId: string, academicYear?: string) {
 		return this.prisma.studentIndividualPlan.findUnique({
-			where: { studentId },
+			where: {
+				studentId_academicYear: {
+					studentId,
+					academicYear: resolveAcademicYear(academicYear)
+				}
+			},
 			include: PLAN_INCLUDE
 		})
 	}
 
-	public async findByGroup(groupId: string) {
+	/** Усі ІНП студента за роками навчання — від найновішого. */
+	public async findHistoryByStudent(studentId: string) {
+		return this.prisma.studentIndividualPlan.findMany({
+			where: { studentId },
+			include: PLAN_INCLUDE,
+			orderBy: { academicYear: 'desc' }
+		})
+	}
+
+	public async findByGroup(groupId: string, academicYear?: string) {
 		return this.prisma.studentIndividualPlan.findMany({
 			where: {
-				assignment: { groupId }
+				assignment: { groupId },
+				academicYear: resolveAcademicYear(academicYear)
 			},
 			include: PLAN_INCLUDE,
 			orderBy: { student: { personFIO: 'asc' } }
@@ -63,12 +96,18 @@ export class IndividualPlansService {
 	 * з підтверджених виборів ВК студента.
 	 */
 	public async create(dto: CreateIndividualPlanDto, approvedBy: string) {
+		const academicYear = resolveAcademicYear(dto.academicYear)
 		const existing = await this.prisma.studentIndividualPlan.findUnique({
-			where: { studentId: dto.studentId }
+			where: {
+				studentId_academicYear: {
+					studentId: dto.studentId,
+					academicYear
+				}
+			}
 		})
 		if (existing) {
 			throw new BadRequestException(
-				'Студент вже має індивідуальний навчальний план.'
+				`Студент вже має індивідуальний навчальний план на ${academicYear} н.р.`
 			)
 		}
 
@@ -76,7 +115,8 @@ export class IndividualPlansService {
 			await this.prisma.groupCurriculumAssignment.findUnique({
 				where: { id: dto.assignmentId },
 				include: {
-					group: { select: { id: true } }
+					group: { select: { id: true } },
+					curriculum: { select: { entryYear: true } }
 				}
 			})
 		if (!assignment)
@@ -89,11 +129,19 @@ export class IndividualPlansService {
 		})
 		if (!student) throw new NotFoundException('Студента не знайдено.')
 
+		// До ІНП року потрапляють лише ВК семестрів цього навчального року.
+		const yearSemesters = semestersForAcademicYear(
+			assignment.curriculum.entryYear,
+			academicYear
+		)
 		const confirmedSelections =
 			await this.prisma.studentElectiveSelection.findMany({
 				where: {
 					studentId: dto.studentId,
-					status: SelectionStatus.CONFIRMED
+					status: SelectionStatus.CONFIRMED,
+					season: {
+						block: { semesterNumber: { in: yearSemesters } }
+					}
 				},
 				include: {
 					component: { select: { id: true, name: true } },
@@ -106,6 +154,7 @@ export class IndividualPlansService {
 		return this.prisma.studentIndividualPlan.create({
 			data: {
 				studentId: dto.studentId,
+				academicYear,
 				assignmentId: dto.assignmentId,
 				notes: dto.notes,
 				approvedBy,
@@ -134,8 +183,10 @@ export class IndividualPlansService {
 	public async generateForGroup(
 		groupId: string,
 		assignmentId: string,
-		approvedBy: string
+		approvedBy: string,
+		academicYearInput?: string
 	) {
+		const academicYear = resolveAcademicYear(academicYearInput)
 		const assignment =
 			await this.prisma.groupCurriculumAssignment.findUnique({
 				where: { id: assignmentId }
@@ -151,7 +202,10 @@ export class IndividualPlansService {
 		})
 
 		const existingPlans = await this.prisma.studentIndividualPlan.findMany({
-			where: { studentId: { in: students.map(s => s.id) } },
+			where: {
+				studentId: { in: students.map(s => s.id) },
+				academicYear
+			},
 			select: { studentId: true }
 		})
 		const existingSet = new Set(existingPlans.map(p => p.studentId))
@@ -160,13 +214,18 @@ export class IndividualPlansService {
 		let created = 0
 		for (const student of studentsWithoutPlan) {
 			await this.create(
-				{ studentId: student.id, assignmentId },
+				{ studentId: student.id, assignmentId, academicYear },
 				approvedBy
 			)
 			created++
 		}
 
-		return { created, skipped: existingSet.size, total: students.length }
+		return {
+			academicYear,
+			created,
+			skipped: existingSet.size,
+			total: students.length
+		}
 	}
 
 	public async addItem(planId: string, dto: CreatePlanItemDto) {

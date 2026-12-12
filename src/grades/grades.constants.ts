@@ -27,13 +27,18 @@ export const FIVE_POINT_MAX = 5
 
 export const MAX_ATTEMPTS = 3
 
-/** Секції ЗСО → 12-бальна шкала; решта → 5-бальна. */
+/**
+ * Секції ЗСО → 12-бальна шкала; секції ОПП → 5-бальна (Положення КПЕФК, п. 2.4).
+ * GENERAL_COMPETENCY — частина ОПП (напр. «Укр. мова за проф. спрямуванням»),
+ * тому 5-бальна. Семестрові оцінки зберігають шкалу знімком (`gradeScale`),
+ * тож уже виставлені не змінюються.
+ */
 export const SECTION_TO_SCALE: Record<CurriculumSectionType, GradeScale> = {
 	[CurriculumSectionType.SECONDARY_EDUCATION]: GradeScale.TWELVE_POINT,
 	[CurriculumSectionType.BASIC_OPP]: GradeScale.TWELVE_POINT,
 	[CurriculumSectionType.ELECTIVE_OPP]: GradeScale.TWELVE_POINT,
 	[CurriculumSectionType.OPTIONAL_COURSES]: GradeScale.TWELVE_POINT,
-	[CurriculumSectionType.GENERAL_COMPETENCY]: GradeScale.TWELVE_POINT,
+	[CurriculumSectionType.GENERAL_COMPETENCY]: GradeScale.FIVE_POINT,
 	[CurriculumSectionType.PROFESSIONAL_COMPETENCY]: GradeScale.FIVE_POINT,
 	[CurriculumSectionType.ELECTIVE]: GradeScale.FIVE_POINT,
 	[CurriculumSectionType.PRACTICE]: GradeScale.FIVE_POINT,

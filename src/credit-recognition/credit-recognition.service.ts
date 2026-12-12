@@ -5,6 +5,8 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 import {
+	CreditRecognitionType,
+	CurriculumSectionType,
 	GradeOrigin,
 	type NationalGrade,
 	type Prisma,
@@ -29,6 +31,37 @@ import type {
 	CreditRecognitionDto,
 	CreditRecognitionItemDto
 } from './dto/credit-recognition-response.dto'
+
+/**
+ * Наказ МОН № 130 (Порядок визнання результатів неформальної/інформальної освіти):
+ * загальний обсяг визнаних кредитів — не більше 25 % обсягу освітньої програми.
+ * Більший ліміт для окремих галузей задається на спеціальності
+ * (`Specialty.nonFormalRecognitionMaxShare`).
+ */
+export const NON_FORMAL_RECOGNITION_MAX_SHARE = 0.25
+
+/**
+ * Перевірка ліміту визнання неформальної освіти: уже підтверджені кредити
+ * + кредити акту, що підтверджується, проти частки обсягу ОПП.
+ * Повертає текст помилки або null.
+ */
+export function nonFormalLimitViolation(args: {
+	alreadyRecognizedEcts: number
+	requestedEcts: number
+	programEcts: number
+	maxShare: number
+}): string | null {
+	const limit = Math.round(args.programEcts * args.maxShare * 100) / 100
+	const total =
+		Math.round((args.alreadyRecognizedEcts + args.requestedEcts) * 100) /
+		100
+	if (total <= limit + 0.001) return null
+	return (
+		`Визнання неформальної освіти перевищує ліміт: ${total} ЄКТС ` +
+		`(з них раніше визнано ${args.alreadyRecognizedEcts}) при межі ${limit} ЄКТС — ` +
+		`${Math.round(args.maxShare * 100)} % обсягу ОПП (${args.programEcts} ЄКТС), Наказ МОН № 130.`
+	)
+}
 
 /** Prisma-include для повного подання акту. */
 const RECOGNITION_INCLUDE = {
@@ -190,6 +223,9 @@ export class CreditRecognitionService {
 				'Немає жодного компонента для перезарахування.'
 			)
 		}
+		if (recognition.type === CreditRecognitionType.NON_FORMAL) {
+			await this.assertNonFormalAllowed(recognition)
+		}
 
 		await this.prisma.$transaction(async tx => {
 			for (const item of recognition.items) {
@@ -275,6 +311,98 @@ export class CreditRecognitionService {
 			)
 		}
 		return row
+	}
+
+	/**
+	 * Неформальна освіта (Наказ МОН № 130): не звільняє від атестації і в сумі
+	 * не перевищує ліміт від обсягу ОПП (25 % або ліміт спеціальності).
+	 */
+	private async assertNonFormalAllowed(recognition: {
+		id: string
+		studentId: string
+		items: {
+			curriculumComponentTermId: string
+			creditsEcts: Prisma.Decimal
+		}[]
+	}): Promise<void> {
+		const terms = await this.prisma.curriculumComponentTerm.findMany({
+			where: {
+				id: {
+					in: recognition.items.map(i => i.curriculumComponentTermId)
+				}
+			},
+			select: {
+				component: {
+					select: {
+						name: true,
+						section: {
+							select: {
+								sectionType: true,
+								version: {
+									select: {
+										curriculum: {
+											select: {
+												totalEcts: true,
+												program: {
+													select: {
+														specialty: {
+															select: {
+																nonFormalRecognitionMaxShare: true
+															}
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		})
+
+		const attestation = terms.find(
+			t =>
+				t.component.section.sectionType ===
+				CurriculumSectionType.ATTESTATION
+		)
+		if (attestation) {
+			throw new BadRequestException(
+				`«${attestation.component.name}» — атестація: результати неформальної освіти не звільняють від атестації (Наказ МОН № 130).`
+			)
+		}
+
+		const curriculum = terms[0]?.component.section.version.curriculum
+		if (!curriculum) return
+		const programEcts = Number(curriculum.totalEcts)
+		if (programEcts <= 0) return
+		const share = curriculum.program.specialty.nonFormalRecognitionMaxShare
+		const maxShare =
+			share === null ? NON_FORMAL_RECOGNITION_MAX_SHARE : Number(share)
+
+		const previous = await this.prisma.creditRecognitionItem.aggregate({
+			where: {
+				recognition: {
+					studentId: recognition.studentId,
+					type: CreditRecognitionType.NON_FORMAL,
+					status: RecognitionStatus.CONFIRMED,
+					id: { not: recognition.id }
+				}
+			},
+			_sum: { creditsEcts: true }
+		})
+		const violation = nonFormalLimitViolation({
+			alreadyRecognizedEcts: Number(previous._sum.creditsEcts ?? 0),
+			requestedEcts: recognition.items.reduce(
+				(sum, i) => sum + Number(i.creditsEcts),
+				0
+			),
+			programEcts,
+			maxShare
+		})
+		if (violation) throw new BadRequestException(violation)
 	}
 
 	/** Резолвить+валідує оцінку кожного item за шкалою цільового компонента. */

@@ -5,7 +5,12 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { CurriculumVersion, Prisma, UserRole } from '@prisma/client'
+import {
+	CurriculumVersion,
+	ElectiveChooser,
+	Prisma,
+	UserRole
+} from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -28,6 +33,7 @@ import { CreateTimeBudgetEntryDto } from './dto/create-time-budget-entry.dto'
 import { PublishCurriculumVersionDto } from './dto/publish-curriculum-version.dto'
 import { UpdateComponentTermDto } from './dto/update-component-term.dto'
 import { UpdateComponentDto } from './dto/update-component.dto'
+import { UpdateElectiveBlockDto } from './dto/update-elective-block.dto'
 import { UpdateSectionDto } from './dto/update-section.dto'
 
 // ─── Immutability guard ───────────────────────────────────────────────────────
@@ -421,6 +427,7 @@ export class CurriculumVersionsService {
 					selfStudyHours: component.selfStudyHours,
 					otherHours: component.otherHours,
 					electiveBlockId: component.electiveBlockId,
+					isRecognizedAtPlanLevel: component.isRecognizedAtPlanLevel,
 					terms: component.terms.map(term => ({
 						semesterNumber: term.semesterNumber,
 						ects: Number(term.ects),
@@ -438,7 +445,12 @@ export class CurriculumVersionsService {
 					id: block.id,
 					name: block.name,
 					maxSelections: block.maxSelections,
-					optionEcts: block.options.map(o => Number(o.totalEcts))
+					optionEcts: block.options.map(o => Number(o.totalEcts)),
+					selectionEcts:
+						block.selectionEcts === null
+							? null
+							: Number(block.selectionEcts),
+					chosenBy: block.chosenBy
 				}))
 			)
 
@@ -658,6 +670,8 @@ export class CurriculumVersionsService {
 							semesterNumber: block.semesterNumber,
 							minSelections: block.minSelections,
 							maxSelections: block.maxSelections,
+							selectionEcts: block.selectionEcts,
+							chosenBy: block.chosenBy,
 							orderIndex: block.orderIndex
 						}
 					})
@@ -684,6 +698,9 @@ export class CurriculumVersionsService {
 							courseWorkCount: component.courseWorkCount,
 							courseProjectCount: component.courseProjectCount,
 							notes: component.notes,
+							isRecognizedAtPlanLevel:
+								component.isRecognizedAtPlanLevel,
+							recognitionNote: component.recognitionNote,
 							// Hours breakdown
 							auditoryHours: component.auditoryHours,
 							lectureHours: component.lectureHours,
@@ -877,7 +894,57 @@ export class CurriculumVersionsService {
 				semesterNumber: dto.semesterNumber,
 				minSelections: dto.minSelections,
 				maxSelections: dto.maxSelections,
+				selectionEcts: dto.selectionEcts ?? null,
+				chosenBy: dto.chosenBy ?? ElectiveChooser.STUDENT,
 				orderIndex: dto.orderIndex
+			}
+		})
+	}
+
+	/** Оновлює правило вибору блоку (кількість / кредити / хто обирає). */
+	public async updateElectiveBlock(id: string, dto: UpdateElectiveBlockDto) {
+		const block = await this.prisma.electiveBlock.findUnique({
+			where: { id },
+			include: {
+				section: {
+					include: {
+						version: {
+							select: { isPublished: true, versionNumber: true }
+						}
+					}
+				}
+			}
+		})
+		if (!block)
+			throw new NotFoundException(
+				'Блок вибіркових компонентів не знайдено.'
+			)
+		assertDraft(block.section.version)
+
+		const minSelections = dto.minSelections ?? block.minSelections
+		const maxSelections = dto.maxSelections ?? block.maxSelections
+		if (maxSelections < minSelections) {
+			throw new BadRequestException(
+				'maxSelections не може бути менше за minSelections.'
+			)
+		}
+
+		return this.prisma.electiveBlock.update({
+			where: { id },
+			data: {
+				...(dto.name !== undefined && { name: dto.name.trim() }),
+				...(dto.semesterNumber !== undefined && {
+					semesterNumber: dto.semesterNumber
+				}),
+				minSelections,
+				maxSelections,
+				...(dto.selectionEcts !== undefined && {
+					selectionEcts: dto.selectionEcts
+				}),
+				...(dto.chosenBy !== undefined && { chosenBy: dto.chosenBy }),
+				...(dto.orderIndex !== undefined && {
+					orderIndex: dto.orderIndex
+				})
 			}
 		})
 	}
@@ -953,6 +1020,8 @@ export class CurriculumVersionsService {
 				courseWorkCount: dto.courseWorkCount ?? 0,
 				courseProjectCount: dto.courseProjectCount ?? 0,
 				notes: dto.notes ?? null,
+				isRecognizedAtPlanLevel: dto.isRecognizedAtPlanLevel ?? false,
+				recognitionNote: dto.recognitionNote?.trim() || null,
 				// Hours breakdown
 				auditoryHours: dto.auditoryHours ?? null,
 				lectureHours: dto.lectureHours ?? null,
@@ -1033,6 +1102,12 @@ export class CurriculumVersionsService {
 					courseProjectCount: dto.courseProjectCount
 				}),
 				...(dto.notes !== undefined && { notes: dto.notes }),
+				...(dto.isRecognizedAtPlanLevel !== undefined && {
+					isRecognizedAtPlanLevel: dto.isRecognizedAtPlanLevel
+				}),
+				...(dto.recognitionNote !== undefined && {
+					recognitionNote: dto.recognitionNote?.trim() || null
+				}),
 				...(dto.electiveBlockId !== undefined && {
 					electiveBlockId: dto.electiveBlockId ?? null
 				}),

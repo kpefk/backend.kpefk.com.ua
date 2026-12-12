@@ -4,7 +4,9 @@ import {
 	IsEnum,
 	IsInt,
 	IsNotEmpty,
+	IsNumber,
 	IsObject,
+	IsOptional,
 	IsString,
 	Min
 } from 'class-validator'
@@ -39,6 +41,17 @@ export class ImportCommitDto {
 	@IsInt()
 	@Min(1)
 	studyDurationMonths!: number
+
+	@ApiProperty({
+		required: false,
+		example: 120,
+		description:
+			'Обсяг ОПП у кредитах ЄКТС, як його вказано в самій ОПП. Якщо не задано — обчислюється: обовʼязкові компоненти + обсяг вибору кожного вибіркового блоку'
+	})
+	@IsOptional()
+	@IsNumber({ maxDecimalPlaces: 2 })
+	@Min(1)
+	declaredTotalEcts?: number
 
 	@ApiProperty({
 		description: 'Розпарсена структура плану (з кроку preview)'

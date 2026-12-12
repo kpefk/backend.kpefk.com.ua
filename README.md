@@ -58,7 +58,7 @@ Every route requires authentication by default; see
 - **Curriculum domain** — specialties, educational programs, curricula with versioning, sections, components, terms, time budget, academic calendar, elective blocks, group curriculum assignments
 - **Curriculum import** — parsing curricula from `.xls` workbooks with preview before commit
 - **Working curricula** — operational layer for specific academic year, with approval workflow (pedagogical council + trade union)
-- **Individual plans** — per-student individual study plans
+- **Individual plans** — per-student individual study plans, one per academic year (Наказ МОН № 510, п. 5.12)
 - **Teacher load** — subject/lesson assignment generation from working curricula, tariff `.xlsx` import (who teaches which discipline/group) with preview, diploma supervision, order confirmation workflow, per-teacher load summary with 720×rate hour limit validation
 - **Electives** — elective block seasons, offerings catalog, student selection (voluntary + assigned), admin management with auto-assign, group stats, enrollment lists, annual campaigns with progress tracking
 - **Schedule** — timetable generation and management for the schedule dispatcher
@@ -69,7 +69,8 @@ Every route requires authentication by default; see
 - **Grade sheets (відомості)** — generated DOCX statements per group and discipline
 - **Rating** — student rating calculation and reports
 - **Surveys** — survey management with CRUD and result aggregation
-- **Credit recognition** — recognition of previously earned credits
+- **Credit recognition** — recognition of previously earned credits; non-formal education capped at 25 % of the programme (or the specialty's limit) and never covers attestation (Наказ МОН № 130)
+- **Academic certificates** — академічна довідка for students who did not complete the programme, with an issue register and a content snapshot (Наказ МОН № 510, п. 10.2)
 - **Academic mobility** — academic mobility records
 - **Diplomas** — EDBO ODM XML import, consolidated grade sheet, diploma and supplement generation from per-specialty DOCX templates
 
@@ -163,7 +164,7 @@ src/
 │   └── elective-seasons.controller.ts # Campaigns, group confirmation, student blocks
 ├── schedule/               # Timetable generation, substitutions, /schedule/me
 ├── attendance/             # Electronic journal: lesson sessions, attendance records
-├── grades/                 # 12-point grading, grade sheets (відомості) as DOCX
+├── grades/                 # 12-/5-point grading, grade sheets (відомості) as DOCX, академічні довідки
 ├── rating/                 # Student rating calculation and reports
 ├── surveys/                # Survey management and result aggregation
 ├── credit-recognition/     # Recognition of previously earned credits
@@ -671,12 +672,13 @@ bunx prisma studio
 | Curriculum structure | `/curriculum-versions/`, `/curriculum-sections/`, `/curriculum-components/`, `/curriculum-component-terms/`, `/curriculum-component-projections/`, `/elective-blocks/`, `/time-budget-entries/`, `/academic-calendar-entries/` | Version content |
 | Working Curricula | `/working-curricula/`, `/working-component-terms/` | Operational plans for an academic year |
 | Group Curriculum Assignments | `/group-curriculum-assignments/` | Group ↔ curriculum binding |
-| Individual plans | `/individual-plans/` | Per-student study plans |
+| Individual plans | `/individual-plans/` | Per-student study plans per academic year |
 | Teacher Load | `/teacher-load/`, `/teacher-load/import/` | Load summaries, assignments, confirmation, tariff import |
 | Electives | `/electives/` | Catalog, selections, campaigns |
 | Schedule | `/schedule/` | Timetable generation and management, substitutions, `/schedule/me` |
 | Attendance | `/attendance/` | Lesson sessions, attendance, summary |
 | Grades | `/grades/` | Grades and grade sheets (відомості) |
+| Academic certificates | `/academic-certificates/` | Issue and print академічна довідка |
 | Rating | `/rating/` | Student rating |
 | Surveys | `/surveys/` | Surveys and results |
 | Credit recognition | `/credit-recognitions/` | Recognition of earned credits |

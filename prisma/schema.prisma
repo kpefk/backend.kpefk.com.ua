@@ -53,6 +53,7 @@ model User {
   updatedRatingBonuses            StudentRatingBonus[]           @relation("RatingBonusUpdatedBy")
   recordedAttestations            TeacherAttestation[]           @relation("AttestationRecordedBy")
   decidedCreditRecognitions       CreditRecognition[]            @relation("CreditRecognitionDecidedBy")
+  issuedAcademicCertificates      AcademicCertificate[]          @relation("AcademicCertificateIssuedBy")
   decidedAcademicMobilities       AcademicMobility[]             @relation("AcademicMobilityDecidedBy")
   /// Спеціальності, закріплені за завідувачем відділення (роль HEAD_OF_DEPARTMENT):
   /// визначають групи, доступні йому на сторінці «Моя група».
@@ -211,7 +212,7 @@ model Student {
   groupHistory StudentGroupHistory[]
 
   // Curriculum domain (back-relations — no new columns)
-  individualPlan        StudentIndividualPlan?
+  individualPlans       StudentIndividualPlan[]
   electiveSelections    StudentElectiveSelection[]
   electiveRegistrations ElectiveRegistration[]
 
@@ -237,8 +238,9 @@ model Student {
   ratingBonuses StudentRatingBonus[]
 
   // Recognition domain (back-relations)
-  creditRecognitions CreditRecognition[]
-  academicMobilities AcademicMobility[]
+  creditRecognitions   CreditRecognition[]
+  academicCertificates AcademicCertificate[]
+  academicMobilities   AcademicMobility[]
 
   @@index([groupId])
   @@map("students")
@@ -313,10 +315,10 @@ model Teacher {
   user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String? @unique @map("user_id")
 
-  personId Int @map("person_id") // Код картки фіз. особи в ЄДЕБО
-  staffId  Int @unique @map("staff_id") // Код картки працівника в ЄДЕБО
+  personId      Int      @map("person_id") // Код картки фіз. особи в ЄДЕБО
+  staffId       Int      @unique @map("staff_id") // Код картки працівника в ЄДЕБО
   /// GUID фізособи в ЄДЕБО — ключ для POST api/physPersons/documents (дипломи викладача).
-  personCode String? @map("person_code")
+  personCode    String?  @map("person_code")
   /// Адреса публічного профілю /teachers/<slug>: транслітерація ПІБ (КМУ № 55),
   /// при збігу — суфікс -2, -3… Призначає TeacherSlugService; після призначення
   /// не перераховується, доки не зміниться ПІБ.
@@ -445,7 +447,7 @@ model TeacherProfileEntry {
   text       String
   /// Необов'язкове посилання (публікація, сертифікат) — текст стає лінком, як на сайті.
   url        String?
-  orderIndex Int     @map("order_index")
+  orderIndex Int                   @map("order_index")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -644,15 +646,21 @@ model Classroom {
 
 /// Форма здобуття освіти
 enum EducationForm {
-  FULL_TIME // Денна
+  FULL_TIME // Денна (очна)
   PART_TIME // Заочна
   DUAL // Дуальна
+  EVENING // Вечірня (очна) — Закон № 2745-VIII, ст. 41
+  DISTANCE // Дистанційна — Закон № 2745-VIII, ст. 41
+  NETWORK // Мережева — Закон № 2745-VIII, ст. 41
 }
 
 /// Підстава для вступу (рівень базової освіти)
 enum AdmissionBasis {
   AFTER_9TH_GRADE // На основі 9 класів (базова середня освіта)
   AFTER_11TH_GRADE // На основі 11 класів (повна загальна середня освіта)
+  QUALIFIED_WORKER // На основі освітньо-кваліфікаційного рівня кваліфікованого робітника
+  JUNIOR_BACHELOR // На основі ФМБ / ОКР молодшого спеціаліста
+  HIGHER_EDUCATION // На основі вищої освіти
 }
 
 /// Тип розділу навчального плану
@@ -670,6 +678,12 @@ enum CurriculumSectionType {
   PRACTICE // Практична підготовка
   ATTESTATION // Атестація здобувачів ФПО
   CFP // Цикл фахової підготовки (ЦФП)
+}
+
+/// Хто здійснює вибір у вибірковому блоці
+enum ElectiveChooser {
+  STUDENT // Здобувач — вільний вибір (Наказ МОН № 510, п. 5.8)
+  INSTITUTION // Заклад освіти — вибіркова частина за вибором закладу
 }
 
 /// Форма підсумкового контролю за семестр (на рівні терміну)
@@ -793,6 +807,11 @@ model Specialty {
   /// Реквізити наказу МОН, яким затверджено стандарт ФПО за цією спеціальністю.
   /// Довідкове поле для друкованих витягів і звірки при перегляді ОПП.
   standardReference String? @map("standard_reference")
+
+  /// Граничний обсяг визнання результатів неформальної/інформальної освіти — частка
+  /// від обсягу ОПП (Наказ МОН № 130). null = загальна норма 25 %; більший ліміт
+  /// задається для галузей, яким Порядок його дозволяє.
+  nonFormalRecognitionMaxShare Decimal? @map("non_formal_recognition_max_share") @db.Decimal(4, 3)
 
   programs        EducationalProgram[]
   departmentHeads DepartmentHeadSpecialty[]
@@ -960,6 +979,16 @@ model ElectiveBlock {
   maxSelections  Int    @default(1) @map("max_selections")
   orderIndex     Int    @map("order_index")
 
+  /// Обсяг вибору в кредитах ЄКТС, коли ОПП задає вибір кредитами («24 кредити з
+  /// переліку»), а альтернативи мають різний обсяг. null = обсяг вибору рахується
+  /// як maxSelections × середній обсяг альтернативи.
+  selectionEcts Decimal? @map("selection_ects") @db.Decimal(6, 2)
+
+  /// Хто обирає: здобувач (вільний вибір, Наказ МОН № 510, п. 5.8) чи заклад
+  /// («вибіркові за вибором закладу»). Блоки закладу не входять у 10 % вільного
+  /// вибору і не відкриваються в кампаніях вибору ВК.
+  chosenBy ElectiveChooser @default(STUDENT) @map("chosen_by")
+
   options         CurriculumComponent[]
   groupSelections GroupElectiveSelection[]
   seasons         ElectiveBlockSeason[]
@@ -994,6 +1023,14 @@ model CurriculumComponent {
   courseProjectCount Int @default(0) @map("course_project_count")
 
   notes String?
+
+  /// Компонент перезараховано на рівні плану для всієї когорти — напр. навчальні
+  /// практики за дипломом кваліфікованого робітника (вступ QUALIFIED_WORKER).
+  /// Такий компонент може мати 0 ЄКТС, не входить у річне навантаження і не
+  /// перевіряється на відповідність годин кредитам.
+  isRecognizedAtPlanLevel Boolean @default(false) @map("is_recognized_at_plan_level")
+  /// Підстава перезарахування на рівні плану («за дипломом кваліфікованого робітника»).
+  recognitionNote         String? @map("recognition_note")
 
   // ── Укрупнена категорія (новий класифікатор) ──────────────────────────────
   componentKind CurriculumComponentType @default(REGULAR) @map("component_kind")
@@ -1399,9 +1436,13 @@ model StudentElectiveSelection {
 // ─── Student Individual Plan ──────────────────────────────────────────────────
 
 /// Індивідуальний навчальний план студента (похідний від групового)
+/// Індивідуальний навчальний план здобувача на навчальний рік
+/// (Наказ МОН № 510, п. 5.12: ІНП формується на кожен навчальний рік).
 model StudentIndividualPlan {
   id           String                    @id @default(uuid())
-  studentId    String                    @unique @map("student_id")
+  studentId    String                    @map("student_id")
+  /// Навчальний рік, на який складено ІНП ("2025-2026").
+  academicYear String                    @map("academic_year")
   student      Student                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
   assignmentId String                    @map("assignment_id")
   assignment   GroupCurriculumAssignment @relation(fields: [assignmentId], references: [id])
@@ -1416,6 +1457,8 @@ model StudentIndividualPlan {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@unique([studentId, academicYear])
+  @@index([academicYear])
   @@map("student_individual_plans")
 }
 
@@ -3514,4 +3557,33 @@ model NotificationPreference {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("notification_preferences")
+}
+
+/// Академічна довідка — видається здобувачу, який не завершив навчання
+/// (відрахування, переведення). Наказ МОН № 510, п. 10.2. Журнал виданих довідок:
+/// номер і дата фіксуються, зміст (результати навчання) збирається з оцінок
+/// на момент видачі й зберігається знімком, щоб повторний друк збігався з виданим.
+model AcademicCertificate {
+  id String @id @default(uuid())
+
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  /// Реєстраційний номер у журналі видачі ("АД-2026-0001").
+  number   String   @unique
+  issuedAt DateTime @default(now()) @map("issued_at")
+
+  /// Підстава видачі (причина відрахування / переведення).
+  reason String?
+
+  issuedById String @map("issued_by_id")
+  issuedBy   User   @relation("AcademicCertificateIssuedBy", fields: [issuedById], references: [id], onDelete: Restrict)
+
+  /// Знімок змісту довідки (ПІБ, ОПП, період навчання, результати) на момент видачі.
+  content Json
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([studentId])
+  @@map("academic_certificates")
 }

@@ -5,7 +5,12 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import { CatalogStatus, SelectionMethod, SelectionStatus } from '@prisma/client'
+import {
+	CatalogStatus,
+	ElectiveChooser,
+	SelectionMethod,
+	SelectionStatus
+} from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -132,6 +137,11 @@ export class ElectivesService {
 			where: { id: dto.blockId }
 		})
 		if (!block) throw new NotFoundException('ElectiveBlock не знайдено.')
+		if (block.chosenBy === ElectiveChooser.INSTITUTION) {
+			throw new BadRequestException(
+				`Блок "${block.name}" — за вибором закладу: дисципліни визначає заклад, кампанія вибору для нього не відкривається.`
+			)
+		}
 
 		const existing = await this.prisma.electiveBlockSeason.findUnique({
 			where: {
