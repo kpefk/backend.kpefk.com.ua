@@ -102,14 +102,19 @@ export class ScheduleController {
 	})
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Get()
 	@HttpCode(HttpStatus.OK)
-	public getSchedule(@Query() query: ScheduleQueryDto) {
+	public async getSchedule(@Query() query: ScheduleQueryDto) {
 		return this.scheduleService.getSchedule(
 			query.groupId,
 			query.academicYear,
-			query.semesterNumber
+			await this.planSemester(query)
 		)
 	}
 
@@ -176,7 +181,12 @@ export class ScheduleController {
 
 	@ApiOperation({ summary: 'Розклад викладача за період (ТЗ §3.10)' })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Get('by-teacher/:teacherId')
 	@HttpCode(HttpStatus.OK)
 	public getByTeacher(
@@ -192,7 +202,12 @@ export class ScheduleController {
 
 	@ApiOperation({ summary: 'Розклад аудиторії за період (ТЗ §3.10)' })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Get('by-classroom/:classroomId')
 	@HttpCode(HttpStatus.OK)
 	public getByClassroom(
@@ -211,15 +226,20 @@ export class ScheduleController {
 	})
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Authorization(...DISPATCHER_ROLES)
 	@Get('available-subjects')
 	@HttpCode(HttpStatus.OK)
-	public getAvailableSubjects(@Query() query: ScheduleQueryDto) {
+	public async getAvailableSubjects(@Query() query: ScheduleQueryDto) {
 		return this.scheduleService.getAvailableSubjects(
 			query.groupId,
 			query.academicYear,
-			query.semesterNumber
+			await this.planSemester(query)
 		)
 	}
 
@@ -234,15 +254,20 @@ export class ScheduleController {
 	})
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Authorization(...DISPATCHER_ROLES)
 	@Get('progress')
 	@HttpCode(HttpStatus.OK)
-	public getProgress(@Query() query: ScheduleQueryDto) {
+	public async getProgress(@Query() query: ScheduleQueryDto) {
 		return this.scheduleService.getProgress(
 			query.groupId,
 			query.academicYear,
-			query.semesterNumber
+			await this.planSemester(query)
 		)
 	}
 
@@ -254,7 +279,12 @@ export class ScheduleController {
 	})
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@ApiQuery({ name: 'curriculumComponentTermId', required: true })
 	@ApiQuery({ name: 'lessonType', required: true, example: 'LECTURE' })
 	@ApiQuery({ name: 'weekParity', required: true, example: 'EVERY' })
@@ -270,8 +300,11 @@ export class ScheduleController {
 	@Authorization(...DISPATCHER_ROLES)
 	@Get('placement-options')
 	@HttpCode(HttpStatus.OK)
-	public getPlacementOptions(@Query() query: PlacementOptionsQueryDto) {
-		return this.scheduleService.getPlacementOptions(query)
+	public async getPlacementOptions(@Query() query: PlacementOptionsQueryDto) {
+		return this.scheduleService.getPlacementOptions({
+			...query,
+			semesterNumber: await this.planSemester(query)
+		})
 	}
 
 	// ── Settings (ТЗ §3.4 — Адміністратор системи) ─────────────────────────────
@@ -309,7 +342,10 @@ export class ScheduleController {
 		@Body() dto: GenerateScheduleDto,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.generatorService.generate(dto, userId)
+		const result = await this.generatorService.generate(
+			{ ...dto, semesterNumber: await this.planSemester(dto) },
+			userId
+		)
 		await this.audit.record(userId, 'GENERATE', result.schedule.id, {
 			groupId: dto.groupId,
 			semesterNumber: dto.semesterNumber,
@@ -362,7 +398,10 @@ export class ScheduleController {
 		@Body() dto: CreateScheduleEntryDto,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.scheduleService.createEntry(dto)
+		const result = await this.scheduleService.createEntry({
+			...dto,
+			semesterNumber: await this.planSemester(dto)
+		})
 		await this.audit.record(userId, 'ENTRY_CREATE', result.id, {
 			subject: dto.curriculumComponentTermId,
 			lessonType: dto.lessonType
@@ -477,7 +516,10 @@ export class ScheduleController {
 		@Body() dto: SetHomeroomDto,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.scheduleService.setHomeroom(dto)
+		const result = await this.scheduleService.setHomeroom({
+			...dto,
+			semesterNumber: await this.planSemester(dto)
+		})
 		await this.audit.record(userId, 'HOMEROOM_SET', result.id, {
 			dayOfWeek: dto.dayOfWeek
 		})
@@ -500,7 +542,10 @@ export class ScheduleController {
 		@Body() dto: SetSchedulePeriodDto,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.scheduleService.setPeriod(dto)
+		const result = await this.scheduleService.setPeriod({
+			...dto,
+			semesterNumber: await this.planSemester(dto)
+		})
 		await this.audit.record(userId, 'PERIOD_SET', result.id, {
 			validFrom: dto.validFrom,
 			validTo: dto.validTo
@@ -521,7 +566,14 @@ export class ScheduleController {
 		@Body() dto: CopyScheduleDto,
 		@Authorized('id') userId: string
 	) {
-		const result = await this.scheduleService.copySchedule(dto)
+		const result = await this.scheduleService.copySchedule({
+			...dto,
+			toSemesterNumber: await this.planSemester({
+				groupId: dto.toGroupId,
+				academicYear: dto.toAcademicYear,
+				semesterNumber: dto.toSemesterNumber
+			})
+		})
 		await this.audit.record(userId, 'COPY', result.id, {
 			from: dto.fromScheduleId
 		})
@@ -660,7 +712,12 @@ export class ScheduleController {
 	@ApiOperation({ summary: 'Експорт розкладу групи в iCalendar (.ics)' })
 	@ApiQuery({ name: 'groupId', required: true })
 	@ApiQuery({ name: 'academicYear', required: true, example: '2025-2026' })
-	@ApiQuery({ name: 'semesterNumber', required: true, example: 1 })
+	@ApiQuery({
+		name: 'semesterNumber',
+		required: true,
+		example: 1,
+		description: 'Семестр навчального року: 1 = осінній, 2 = весняний.'
+	})
 	@Get('export/ics')
 	public async exportIcs(
 		@Query() query: ScheduleQueryDto,
@@ -669,7 +726,7 @@ export class ScheduleController {
 		const { filename, content } = await this.exportService.toIcs(
 			query.groupId,
 			query.academicYear,
-			query.semesterNumber
+			await this.planSemester(query)
 		)
 		res.setHeader('Content-Type', 'text/calendar; charset=utf-8')
 		res.setHeader(
@@ -854,5 +911,21 @@ export class ScheduleController {
 		const result = await this.scheduleService.setStatus(id, false)
 		await this.audit.record(userId, 'UNPUBLISH', result.id)
 		return result
+	}
+
+	/**
+	 * API розкладу приймає семестр навчального року (1 / 2); сервіси працюють
+	 * із наскрізним семестром групи (3, 4, 5…) — переводимо на вході.
+	 */
+	private planSemester(query: {
+		groupId: string
+		academicYear: string
+		semesterNumber: number
+	}): Promise<number> {
+		return this.scheduleService.planSemester(
+			query.groupId,
+			query.academicYear,
+			query.semesterNumber
+		)
 	}
 }

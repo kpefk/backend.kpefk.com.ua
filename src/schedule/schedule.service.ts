@@ -93,6 +93,7 @@ import {
 	lessonBudgetKey,
 	mapEntry,
 	PeriodConflictIndex,
+	resolveSemesterForTerm,
 	resolveTeacher,
 	semesterNumbersForTerm,
 	SUBJECT_TEACHER_INCLUDE,
@@ -159,6 +160,35 @@ export class ScheduleService {
 	 * (GroupCurriculumAssignment.isActive → versionId) і WorkingCurriculum цього року,
 	 * як це робить модуль педагогічного навантаження.
 	 */
+	/**
+	 * Семестр навчального року (1 = осінній, 2 = весняний), яким оперує API
+	 * розкладу, → наскрізний семестр групи з її РНП на рік. Без РНП повертає
+	 * позицію як є: читання розкладу саме повідомить про відсутність РНП.
+	 */
+	public async planSemester(
+		groupId: string,
+		academicYear: string,
+		semester: number
+	): Promise<number> {
+		const workingCurriculumId = await this.resolveWorkingCurriculumId(
+			groupId,
+			academicYear
+		)
+		if (!workingCurriculumId) return semester
+		const wc = await this.prisma.workingCurriculum.findUniqueOrThrow({
+			where: { id: workingCurriculumId },
+			select: { semesterNumbers: true }
+		})
+		const term = termOfSemester(semester)
+		const resolved = resolveSemesterForTerm(wc.semesterNumbers, term)
+		if (resolved === null) {
+			throw new BadRequestException(
+				`У РНП групи на ${academicYear} немає ${term === 1 ? 'першого (осіннього)' : 'другого (весняного)'} семестру.`
+			)
+		}
+		return resolved
+	}
+
 	public async resolveWorkingCurriculumId(
 		groupId: string,
 		academicYear: string
@@ -553,7 +583,8 @@ export class ScheduleService {
 				groupName: schedule.group.name,
 				workingCurriculumId: schedule.workingCurriculumId,
 				academicYear: schedule.academicYear,
-				semesterNumber: schedule.semesterNumber,
+				semesterNumber: termOfSemester(schedule.semesterNumber),
+				planSemesterNumber: schedule.semesterNumber,
 				status: schedule.status,
 				generatedAt: schedule.generatedAt?.toISOString() ?? null,
 				shift: schedule.group.shift,
@@ -603,7 +634,8 @@ export class ScheduleService {
 			groupName: schedule.group.name,
 			workingCurriculumId: schedule.workingCurriculumId,
 			academicYear: schedule.academicYear,
-			semesterNumber: schedule.semesterNumber,
+			semesterNumber: termOfSemester(schedule.semesterNumber),
+			planSemesterNumber: schedule.semesterNumber,
 			status: schedule.status,
 			generatedAt: schedule.generatedAt?.toISOString() ?? null,
 			shift: schedule.group.shift,
@@ -732,7 +764,8 @@ export class ScheduleService {
 			groupName: s.group.name,
 			workingCurriculumId: s.workingCurriculumId,
 			academicYear: s.academicYear,
-			semesterNumber: s.semesterNumber,
+			semesterNumber: termOfSemester(s.semesterNumber),
+			planSemesterNumber: s.semesterNumber,
 			status: s.status,
 			generatedAt: s.generatedAt?.toISOString() ?? null,
 			shift: s.group.shift,
@@ -796,7 +829,7 @@ export class ScheduleService {
 				groupName: row.groupName,
 				hasWorkingCurriculum: !!wc,
 				workingCurriculumId: wc?.id ?? null,
-				semesterNumbers: wc?.semesterNumbers ?? [],
+				planSemesterNumbers: wc?.semesterNumbers ?? [],
 				shift: row.shift,
 				course: courseByGroup.get(row.groupId) ?? null
 			}
@@ -915,7 +948,7 @@ export class ScheduleService {
 						wt.componentTerm.component.name,
 						[wt]
 					),
-					semesterNumber: wt.componentTerm.semesterNumber,
+					planSemesterNumber: wt.componentTerm.semesterNumber,
 					subgroupCount: wt.subgroupCount,
 					lessonOptions
 				}
@@ -997,7 +1030,7 @@ export class ScheduleService {
 				groupName: schedule.group.name,
 				scheduleId: schedule.id,
 				status: schedule.status,
-				semesterNumber: schedule.semesterNumber,
+				planSemesterNumber: schedule.semesterNumber,
 				shift: schedule.group.shift,
 				entries: visible.map(e =>
 					mapEntry(e, schedule.id, conflictIndex, {

@@ -44,11 +44,14 @@ export class AcademicYearQueryDto {
 }
 
 export class PeriodQueryDto extends AcademicYearQueryDto {
-	/** Наскрізний номер семестру групи (1..12), не позиція в навчальному році. */
+	/**
+	 * Семестр навчального року: 1 = осінній, 2 = весняний. Наскрізний семестр
+	 * групи (3, 4, 5…) сервер визначає сам з її РНП на рік.
+	 */
 	@Type(() => Number)
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	semesterNumber!: number
 }
 

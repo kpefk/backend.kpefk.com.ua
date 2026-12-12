@@ -31,7 +31,8 @@ export class PracticePeriodDto {
 	groupId!: string
 	groupName!: string
 	academicYear!: string
-	semesterNumber!: number
+	/** Наскрізний семестр навчання (3, 4, 5…). */
+	planSemesterNumber!: number
 	curriculumComponentTermId!: string
 	componentCode!: string | null
 	practiceName!: string
@@ -59,7 +60,8 @@ export class PracticeOptionDto {
 	componentCode!: string | null
 	practiceName!: string
 	practiceType!: PracticeType | null
-	semesterNumber!: number
+	/** Наскрізний семестр навчання (3, 4, 5…). */
+	planSemesterNumber!: number
 	durationWeeks!: number | null
 }
 

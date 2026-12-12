@@ -446,7 +446,7 @@ export class ScheduleGeneratorService {
 				results.push({
 					groupId: g.groupId,
 					groupName: g.groupName,
-					semesterNumber: 0,
+					planSemesterNumber: 0,
 					entries: 0,
 					warnings: [
 						`Немає робочого навчального плану на ${dto.academicYear}.`
@@ -455,14 +455,14 @@ export class ScheduleGeneratorService {
 				continue
 			}
 			const actualSemester = resolveSemesterForTerm(
-				g.semesterNumbers,
+				g.planSemesterNumbers,
 				semesterPosition
 			)
 			if (actualSemester === null) {
 				results.push({
 					groupId: g.groupId,
 					groupName: g.groupName,
-					semesterNumber: 0,
+					planSemesterNumber: 0,
 					entries: 0,
 					warnings: [
 						`У РНП немає ${semesterPosition === 1 ? 'осіннього' : 'весняного'} ` +
@@ -495,7 +495,7 @@ export class ScheduleGeneratorService {
 				results.push({
 					groupId: g.groupId,
 					groupName: g.groupName,
-					semesterNumber: actualSemester,
+					planSemesterNumber: actualSemester,
 					entries: r.schedule.entries.length,
 					warnings: r.warnings
 				})
@@ -507,7 +507,7 @@ export class ScheduleGeneratorService {
 				results.push({
 					groupId: g.groupId,
 					groupName: g.groupName,
-					semesterNumber: actualSemester,
+					planSemesterNumber: actualSemester,
 					entries: 0,
 					warnings: [message]
 				})
@@ -551,7 +551,7 @@ export class ScheduleGeneratorService {
 			return {
 				groupId: id,
 				groupName: group?.name ?? id,
-				semesterNumber: 0,
+				planSemesterNumber: 0,
 				entries: 0,
 				warnings: [
 					group === undefined

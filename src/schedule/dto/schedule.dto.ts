@@ -119,7 +119,10 @@ export class ScheduleDto {
 	groupName!: string
 	workingCurriculumId!: string
 	academicYear!: string
+	/** Семестр навчального року: 1 = осінній, 2 = весняний. */
 	semesterNumber!: number
+	/** Наскрізний семестр навчання групи (3, 4, 5…). */
+	planSemesterNumber!: number
 	status!: ScheduleStatus
 	generatedAt!: string | null
 	/** Зміна навчання групи: 1 = ранкова, 2 = післяобідня (Фаза 6). */
@@ -217,8 +220,8 @@ export class DayScheduleGroupDto {
 	groupName!: string
 	scheduleId!: string
 	status!: ScheduleStatus
-	/** Наскрізний семестр групи в цьому сезоні. */
-	semesterNumber!: number
+	/** Наскрізний семестр групи в цьому сезоні (3, 4, 5…). */
+	planSemesterNumber!: number
 	/** Зміна навчання: визначає реальний час пари (Фаза 6). */
 	shift!: number
 	/** Заняття цього дня, видимі на обраному тижні, з конфліктами. */
@@ -308,8 +311,8 @@ export class GenerateScheduleResultDto {
 export class GenerateAllGroupResultDto {
 	groupId!: string
 	groupName!: string
-	/** Наскрізний семестр групи, що згенеровано для цього періоду. */
-	semesterNumber!: number
+	/** Наскрізний семестр групи, що згенеровано для цього періоду (0 — немає). */
+	planSemesterNumber!: number
 	entries!: number
 	warnings!: string[]
 }
@@ -394,7 +397,7 @@ export class EligibleGroupDto {
 	hasWorkingCurriculum!: boolean
 	workingCurriculumId!: string | null
 	/** Семестри робочого плану на цей рік (для селектора семестру). */
-	semesterNumbers!: number[]
+	planSemesterNumbers!: number[]
 	/** Зміна навчання групи: 1 = ранкова, 2 = післяобідня (Фаза 6). */
 	shift!: number
 	/**
@@ -415,7 +418,8 @@ export class AvailableSubjectDto {
 	curriculumComponentTermId!: string
 	componentCode!: string | null
 	componentName!: string
-	semesterNumber!: number
+	/** Наскрізний семестр навчання (3, 4, 5…). */
+	planSemesterNumber!: number
 	subgroupCount!: number
 	lessonOptions!: AvailableLessonOptionDto[]
 }
@@ -429,9 +433,10 @@ export class GenerateScheduleDto {
 	@IsString()
 	academicYear!: string
 
+	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	semesterNumber!: number
 }
 
@@ -473,9 +478,10 @@ export class CreateScheduleEntryDto {
 	@IsString()
 	academicYear!: string
 
+	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	semesterNumber!: number
 
 	@IsInt()
@@ -660,9 +666,10 @@ export class SetHomeroomDto {
 	@IsString()
 	academicYear!: string
 
+	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	semesterNumber!: number
 
 	/** День тижня (1=Пн..5=Пт) або null, щоб прибрати виховну годину. */
@@ -684,9 +691,10 @@ export class SetSchedulePeriodDto {
 	@IsString()
 	academicYear!: string
 
+	/** Семестр навчального року: 1 = осінній, 2 = весняний (не наскрізний номер). */
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	semesterNumber!: number
 
 	/** `YYYY-MM-DD`; null разом із validTo — повернути типовий період. */
@@ -714,9 +722,10 @@ export class CopyScheduleDto {
 	@IsString()
 	toAcademicYear!: string
 
+	/** Семестр навчального року: 1 = осінній, 2 = весняний. */
 	@IsInt()
 	@Min(1)
-	@Max(12)
+	@Max(2)
 	toSemesterNumber!: number
 
 	/** Перезаписати існуючі заняття призначення (інакше — помилка, якщо не порожній). */

@@ -132,7 +132,7 @@ export class SchedulePracticeService {
 					[t]
 				),
 				practiceType: t.componentTerm.component.practiceType,
-				semesterNumber: t.componentTerm.semesterNumber,
+				planSemesterNumber: t.componentTerm.semesterNumber,
 				durationWeeks: t.practiceDurationWeeks?.toNumber() ?? null
 			})),
 			siblingGroups: eligible
@@ -412,7 +412,7 @@ export class SchedulePracticeService {
 				groupId: r.groupId,
 				groupName: r.group.name,
 				academicYear: r.academicYear,
-				semesterNumber: r.semesterNumber,
+				planSemesterNumber: r.semesterNumber,
 				curriculumComponentTermId: r.curriculumComponentTermId,
 				componentCode: component.code,
 				practiceName: effectiveSubjectName(

@@ -676,7 +676,7 @@ bunx prisma studio
 | Individual plans | `/individual-plans/` | Per-student study plans per academic year (created approved; `GET :id/document` — content for the printed copy; students have no access) |
 | Teacher Load | `/teacher-load/`, `/teacher-load/import/` | Load summaries, assignments, confirmation, tariff import |
 | Electives | `/electives/` | Catalog, selections, campaigns |
-| Schedule | `/schedule/` | Timetable generation and management, substitutions, `/schedule/me` |
+| Schedule | `/schedule/` | Timetable generation and management, substitutions, `/schedule/me`. Semester convention: `semesterNumber` in schedule requests and responses is the semester of the academic year (1 = autumn, 2 = spring); the group's through-semester (3, 4, 5…) is resolved from its working curriculum and returned as `planSemesterNumber`. Everywhere outside the schedule (plans, journal, grades) `semesterNumber` is the through-semester |
 | Attendance | `/attendance/` | Lesson sessions, attendance, summary |
 | Grades | `/grades/` | Grades and grade sheets (відомості) |
 | Academic certificates | `/academic-certificates/` | Issue and print академічна довідка |
