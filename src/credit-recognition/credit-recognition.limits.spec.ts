@@ -2,6 +2,7 @@
  * Ліміт визнання результатів неформальної освіти (Наказ МОН № 130).
  */
 import {
+	isAttestation,
 	NON_FORMAL_RECOGNITION_MAX_SHARE,
 	nonFormalLimitViolation
 } from './credit-recognition.service'
@@ -42,5 +43,50 @@ describe('nonFormalLimitViolation', () => {
 				maxShare: 0.35
 			})
 		).toBeNull()
+	})
+})
+
+describe('isAttestation', () => {
+	const component = (
+		sectionType: string,
+		componentKind: string,
+		componentType: string
+	) =>
+		({
+			section: { sectionType },
+			componentKind,
+			componentType
+		}) as Parameters<typeof isAttestation>[0]
+
+	it('розділ атестації', () => {
+		expect(
+			isAttestation(component('ATTESTATION', 'REGULAR', 'DISCIPLINE'))
+		).toBe(true)
+	})
+
+	it('кваліфікаційний іспит у розділі професійної підготовки (імпортований план)', () => {
+		expect(
+			isAttestation(
+				component(
+					'PROFESSIONAL_COMPETENCY',
+					'ATTESTATION',
+					'QUALIFICATION_EXAM'
+				)
+			)
+		).toBe(true)
+	})
+
+	it('дипломне проєктування в розділі практики', () => {
+		expect(
+			isAttestation(component('PRACTICE', 'REGULAR', 'DIPLOMA_PROJECT'))
+		).toBe(true)
+	})
+
+	it('звичайна дисципліна — ні', () => {
+		expect(
+			isAttestation(
+				component('PROFESSIONAL_COMPETENCY', 'REGULAR', 'DISCIPLINE')
+			)
+		).toBe(false)
 	})
 })

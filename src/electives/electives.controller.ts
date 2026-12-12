@@ -37,6 +37,7 @@ import { UpdateElectiveComponentDto } from './dto/update-elective-component.dto'
 import { UpdateOfferingDto } from './dto/update-offering.dto'
 import { UpdateSeasonStatusDto } from './dto/update-season-status.dto'
 import { ElectivesService } from './electives.service'
+import { linkedStudentId } from './student-id'
 
 @ApiTags('Вибіркові компоненти')
 @ApiBearerAuth('access-token')
@@ -674,9 +675,6 @@ export class ElectivesController {
 	// ── Private helpers ───────────────────────────────────────────────
 
 	private resolveStudentId(req: Request & { user: User }): string {
-		return (
-			(req.user as unknown as { studentId?: string }).studentId ??
-			(req.user as unknown as { id: string }).id
-		)
+		return linkedStudentId(req.user)
 	}
 }

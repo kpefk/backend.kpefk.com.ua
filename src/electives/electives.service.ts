@@ -387,7 +387,13 @@ export class ElectivesService {
 		const season = await this.prisma.electiveBlockSeason.findUnique({
 			where: { id: dto.seasonId },
 			include: {
-				block: { select: { minSelections: true, maxSelections: true } }
+				block: {
+					select: {
+						minSelections: true,
+						maxSelections: true,
+						section: { select: { versionId: true } }
+					}
+				}
 			}
 		})
 		if (!season) throw new NotFoundException('Сезон не знайдено.')
@@ -395,6 +401,11 @@ export class ElectivesService {
 		if (!OPEN_STATUSES.includes(season.catalogStatus)) {
 			throw new BadRequestException('Вікно вибору ВК зараз закрите.')
 		}
+
+		await this.assertBlockInStudentPlan(
+			studentId,
+			season.block.section.versionId
+		)
 
 		const offering = await this.prisma.electiveOffering.findUnique({
 			where: {
@@ -452,6 +463,37 @@ export class ElectivesService {
 			},
 			include: { season: { include: { block: true } }, component: true }
 		})
+	}
+
+	/**
+	 * Блок має належати версії навчального плану, до якої активно прив'язана
+	 * група здобувача. Інакше здобувач міг обрати ВК чужого плану, знаючи id
+	 * сезону, — і цей вибір потрапив би у статистику й підсумок іншої групи.
+	 */
+	private async assertBlockInStudentPlan(
+		studentId: string,
+		blockVersionId: string
+	): Promise<void> {
+		const student = await this.prisma.student.findUnique({
+			where: { id: studentId },
+			select: { groupId: true }
+		})
+		const assignment = student?.groupId
+			? await this.prisma.groupCurriculumAssignment.findFirst({
+					where: {
+						groupId: student.groupId,
+						isActive: true,
+						effectiveUntil: null
+					},
+					select: { versionId: true },
+					orderBy: { effectiveFrom: 'desc' }
+				})
+			: null
+		if (assignment?.versionId !== blockVersionId) {
+			throw new ForbiddenException(
+				'Цей блок ВК не входить до навчального плану вашої групи.'
+			)
+		}
 	}
 
 	public async studentCancelSelection(

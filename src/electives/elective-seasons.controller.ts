@@ -27,6 +27,7 @@ import { CreateCampaignDto } from './dto/create-campaign.dto'
 import { UpdateCampaignStatusDto } from './dto/update-campaign-status.dto'
 import { UpdateCampaignDto } from './dto/update-campaign.dto'
 import { ElectiveSeasonsService } from './elective-seasons.service'
+import { linkedStudentId } from './student-id'
 
 @ApiTags('Вибіркові компоненти — кампанії')
 @ApiBearerAuth('access-token')
@@ -170,9 +171,6 @@ export class ElectiveSeasonsController {
 		@Req() req: Request & { user: User },
 		@Query('academicYear') academicYear: string
 	) {
-		const studentId =
-			(req.user as unknown as { studentId?: string }).studentId ??
-			(req.user as unknown as { id: string }).id
-		return this.service.getMyBlocks(studentId, academicYear)
+		return this.service.getMyBlocks(linkedStudentId(req.user), academicYear)
 	}
 }

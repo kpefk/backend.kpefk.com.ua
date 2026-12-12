@@ -32,17 +32,19 @@ export class CreateElectiveBlockDto {
 		description: 'Мінімальна кількість вибраних',
 		default: 1
 	})
+	@IsOptional()
 	@IsInt()
 	@Min(1)
-	minSelections!: number
+	minSelections?: number
 
 	@ApiPropertyOptional({
 		description: 'Максимальна кількість вибраних',
 		default: 1
 	})
+	@IsOptional()
 	@IsInt()
 	@Min(1)
-	maxSelections!: number
+	maxSelections?: number
 
 	@ApiPropertyOptional({
 		description:
