@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common'
 import { GroupChangeReason, Prisma } from '@prisma/client'
 
+import { contingentStudentWhere } from '@/libs/common/active-student'
 import { GoogleWorkspaceService } from '@/libs/google-workspace/google-workspace.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -76,7 +77,7 @@ async function buildGroupMeta(
 }> {
 	const [representative, studentsCount] = await Promise.all([
 		prisma.student.findFirst({
-			where: { groupName },
+			where: { groupName, ...contingentStudentWhere() },
 			select: {
 				courseId: true,
 				facultyName: true,
@@ -90,7 +91,9 @@ async function buildGroupMeta(
 			},
 			orderBy: { createdAt: 'asc' }
 		}),
-		prisma.student.count({ where: { groupName } })
+		prisma.student.count({
+			where: { groupName, ...contingentStudentWhere() }
+		})
 	])
 
 	return {
@@ -130,7 +133,9 @@ export class GroupsService {
 			orderBy: { name: 'asc' },
 			include: {
 				curator: { select: CURATOR_SELECT },
-				_count: { select: { students: true } }
+				_count: {
+					select: { students: { where: contingentStudentWhere() } }
+				}
 			}
 		})
 
@@ -141,6 +146,7 @@ export class GroupsService {
 				return {
 					...rest,
 					...meta,
+					// Лише контингент: відраховані й випускники в групі не рахуються.
 					studentsCount: _count.students
 				}
 			})
@@ -154,11 +160,19 @@ export class GroupsService {
 	 * @throws NotFoundException — якщо групу не знайдено
 	 */
 	public async findById(id: string) {
+		const archived = await this.prisma.group.findUnique({
+			where: { id },
+			select: { archivedAt: true }
+		})
+		// Архівна група складається з вибулих — показуємо всіх, інакше лише контингент.
+		const studentWhere =
+			archived?.archivedAt != null ? {} : contingentStudentWhere()
 		const group = await this.prisma.group.findUnique({
 			where: { id },
 			include: {
 				curator: { select: CURATOR_SELECT },
 				students: {
+					where: studentWhere,
 					orderBy: { personFIO: 'asc' },
 					select: {
 						id: true,
@@ -169,7 +183,7 @@ export class GroupsService {
 						userId: true
 					}
 				},
-				_count: { select: { students: true } }
+				_count: { select: { students: { where: studentWhere } } }
 			}
 		})
 
