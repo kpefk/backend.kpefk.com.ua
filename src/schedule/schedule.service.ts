@@ -5,7 +5,12 @@ import {
 	NotFoundException
 } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
-import type { LessonType, Prisma, WeekParity } from '@prisma/client'
+import type {
+	EducationForm,
+	LessonType,
+	Prisma,
+	WeekParity
+} from '@prisma/client'
 
 import { parseDateOnly } from '@/attendance/attendance.calendar'
 import {
@@ -790,7 +795,8 @@ export class ScheduleService {
 				select: {
 					groupId: true,
 					versionId: true,
-					group: { select: { name: true, shift: true } }
+					group: { select: { name: true, shift: true } },
+					curriculum: { select: { educationForm: true } }
 				}
 			})
 
@@ -808,6 +814,7 @@ export class ScheduleService {
 			groupName: string
 			versionId: string
 			shift: number
+			educationForm: EducationForm
 		}[] = []
 		for (const a of assignments) {
 			if (seen.has(a.groupId)) continue
@@ -816,7 +823,8 @@ export class ScheduleService {
 				groupId: a.groupId,
 				groupName: a.group.name,
 				versionId: a.versionId,
-				shift: a.group.shift
+				shift: a.group.shift,
+				educationForm: a.curriculum.educationForm
 			})
 		}
 
@@ -831,6 +839,7 @@ export class ScheduleService {
 				workingCurriculumId: wc?.id ?? null,
 				planSemesterNumbers: wc?.semesterNumbers ?? [],
 				shift: row.shift,
+				educationForm: row.educationForm,
 				course: courseByGroup.get(row.groupId) ?? null
 			}
 		})

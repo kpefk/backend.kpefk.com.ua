@@ -1,5 +1,6 @@
 import {
 	ClassroomType,
+	EducationForm,
 	LessonType,
 	ScheduleStatus,
 	SubstitutionType,
@@ -402,6 +403,8 @@ export class EligibleGroupDto {
 	planSemesterNumbers!: number[]
 	/** Зміна навчання групи: 1 = ранкова, 2 = післяобідня (Фаза 6). */
 	shift!: number
+	/** Форма навчання плану групи; заочній розклад складають на період сесії. */
+	educationForm!: EducationForm
 	/**
 	 * Курс (паралель) групи: з ЄДЕБО (`Student.courseId`), за відсутності —
 	 * розібраний із назви групи. null = визначити не вдалося.

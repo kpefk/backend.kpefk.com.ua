@@ -4,7 +4,12 @@ import {
 	Logger,
 	NotFoundException
 } from '@nestjs/common'
-import type { ClassroomType, LessonType, WeekParity } from '@prisma/client'
+import {
+	type ClassroomType,
+	EducationForm,
+	type LessonType,
+	type WeekParity
+} from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
@@ -118,6 +123,28 @@ export class ScheduleGeneratorService {
 		})
 		if (!wc)
 			throw new NotFoundException('Робочий навчальний план не знайдено.')
+
+		// Заочна форма навчається сесіями, а не щотижня весь семестр: розклад
+		// складається на період сесії, і всі аудиторні години семестру
+		// розподіляються саме на її тижні. Без періоду генератор розтягнув би
+		// їх на типовий семестр денної форми.
+		if (wc.version.curriculum.educationForm === EducationForm.PART_TIME) {
+			const stored = await this.prisma.schedule.findUnique({
+				where: {
+					groupId_academicYear_semesterNumber: {
+						groupId,
+						academicYear,
+						semesterNumber
+					}
+				},
+				select: { validFrom: true, validTo: true }
+			})
+			if (!stored?.validFrom || !stored.validTo) {
+				throw new BadRequestException(
+					'Заочна форма: розклад складається на період сесії. Спершу задайте період дії розкладу (дати сесії), потім генеруйте.'
+				)
+			}
+		}
 
 		// Ліміт пар на день за формою навчання (ТЗ §3.4). null = без обмеження,
 		// тобто обмежено лише кількістю визначених дзвінків — а не дефолтом
