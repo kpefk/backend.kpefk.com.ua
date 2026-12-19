@@ -37,6 +37,7 @@ Every route requires authentication by default; see
 ### Identity and access
 
 - **Authentication** — session-based auth, Google OAuth 2.0 (web redirect flow and native mobile ID-token sign-in), two-factor authentication (2FA: TOTP + email, also enforced after Google sign-in), password recovery; deactivated accounts are rejected by `AuthGuard` on every request
+- **App access tokens** — MCP servers and scripts sign in without copying a cookie: device authorization (RFC 8628) — the app gets a code, the user approves it on `my.kpefk.com.ua/device`, the app receives a 30-day `mkp_…` token (`Authorization: Bearer`); tokens are listed and revoked in the cabinet
 - **Bot protection** — reCAPTCHA v3 on the web forms; Firebase App Check token as the mobile-app alternative
 - **First-run setup** — the first administrator is created from the client via `/setup`, see [First run](#first-run-initial-setup)
 - **Role-based access control** — seven roles from `STUDENT` to `ADMINISTRATOR`; routes are closed by default
@@ -133,6 +134,7 @@ Every route requires authentication by default; see
 ```
 src/
 ├── auth/                   # Session auth, Google OAuth (web + mobile), 2FA, password recovery
+│   ├── api-tokens/         # App access tokens (MCP) and device authorization (RFC 8628)
 │   ├── app-check/          # Firebase App Check verifier (mobile alternative to reCAPTCHA)
 │   ├── guards/             # AuthGuard, RolesGuard, AuthProviderGuard
 │   ├── decorators/         # @Authorization(), @Roles(), @Authorized(), @Public()
@@ -252,6 +254,9 @@ The public allowlist is intentionally small:
 - Google sign-in: the OAuth connect/callback pair, `POST /auth/oauth/two-factor`
   (finishes a Google sign-in for an account with 2FA, only in the session the
   callback just started) and `POST /auth/oauth/google/mobile`;
+- app access: `POST /auth/device/code` and `POST /auth/device/token` — the app
+  has neither session nor token yet; a token is issued only after the user
+  approves the code in a browser session;
 - first-run setup: `GET /setup/status`, `POST /setup/administrator` (closed by
   state as soon as one user exists);
 - `/health`, `/health/ready`, `GET /app/version`;
@@ -656,6 +661,7 @@ bunx prisma studio
 | 2FA | `/auth/2fa/` | TOTP setup/verify/disable, email 2FA |
 | OAuth | `/auth/oauth/` | Google connect and callback, 2FA completion, mobile ID-token sign-in |
 | Password recovery | `/auth/password-recovery/` | Reset request, new password |
+| App access | `/auth/device/`, `/auth/api-tokens/` | Device authorization for MCP/scripts (code → browser approval → `mkp_` Bearer token, 30 days); list and revoke own tokens. Approval only from a browser session, staff roles only |
 | Setup | `/setup/` | First administrator on an empty database (public) |
 | Users | `/users/` | Profile, password and email change |
 | Admin | `/admin/` | User management, dashboard statistics |

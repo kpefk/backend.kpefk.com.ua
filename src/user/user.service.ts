@@ -14,6 +14,7 @@ import { hash, verify } from 'argon2'
 import { randomBytes } from 'crypto'
 
 import { UpdateUserByAdminDto } from '@/admin/dto/update-user-by-admin.dto'
+import { hashSecret } from '@/auth/api-tokens/api-token.util'
 import { MailService } from '@/libs/mail/mail.service'
 import {
 	NotificationEvents,
@@ -77,6 +78,45 @@ export class UserService {
 	 * @returns {Promise<User>} Знайдений користувач.
 	 * @throws {NotFoundException} Якщо користувача не знайдено.
 	 */
+	/**
+	 * Користувач за токеном застосунку (`Authorization: Bearer mkp_…`).
+	 * null — токена немає, його відкликано або строк минув; рішення про 401
+	 * приймає AuthGuard. Тут, а не в окремому сервісі: AuthGuard створюється в
+	 * кожному модулі з @Authorization(), і UserService там уже доступний.
+	 */
+	public async findByApiToken(rawToken: string) {
+		const now = new Date()
+		const token = await this.prismaService.apiToken.findUnique({
+			where: { tokenHash: hashSecret(rawToken) },
+			select: {
+				id: true,
+				userId: true,
+				expiresAt: true,
+				revokedAt: true,
+				lastUsedAt: true
+			}
+		})
+		if (!token || token.revokedAt !== null || token.expiresAt <= now)
+			return null
+
+		// Позначка «останнє використання» для списку в кабінеті — не частіше ніж
+		// раз на 5 хв, щоб пакетні операції MCP не писали в БД на кожен запит.
+		if (
+			token.lastUsedAt === null ||
+			now.getTime() - token.lastUsedAt.getTime() > 5 * 60 * 1000
+		) {
+			await this.prismaService.apiToken
+				.update({ where: { id: token.id }, data: { lastUsedAt: now } })
+				.catch((error: unknown) => {
+					this.logger.warn(
+						`Не вдалося оновити lastUsedAt токена ${token.id}: ${error instanceof Error ? error.message : String(error)}`
+					)
+				})
+		}
+
+		return this.findById(token.userId).catch(() => null)
+	}
+
 	public async findById(id: string) {
 		const user = await this.prismaService.user.findUnique({
 			where: { id },

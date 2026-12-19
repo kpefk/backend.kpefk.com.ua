@@ -237,6 +237,7 @@ export type SecurityEventKind =
 	| 'TWO_FACTOR_ENABLED'
 	| 'TWO_FACTOR_DISABLED'
 	| 'TWO_FACTOR_RESET'
+	| 'APP_ACCESS_GRANTED'
 
 export function securityText(kind: SecurityEventKind): NotificationText {
 	const hint = 'Якщо це були не ви — негайно змініть пароль.'
@@ -254,6 +255,11 @@ export function securityText(kind: SecurityEventKind): NotificationText {
 			return { title: 'Двофакторну автентифікацію увімкнено', body: hint }
 		case 'TWO_FACTOR_DISABLED':
 			return { title: 'Двофакторну автентифікацію вимкнено', body: hint }
+		case 'APP_ACCESS_GRANTED':
+			return {
+				title: 'Застосунок отримав доступ до акаунта',
+				body: `Ви дозволили застосунку діяти від вашого імені. Відкликати доступ можна в налаштуваннях безпеки. ${hint}`
+			}
 		case 'TWO_FACTOR_RESET':
 			return {
 				title: 'Двофакторну автентифікацію скинуто',

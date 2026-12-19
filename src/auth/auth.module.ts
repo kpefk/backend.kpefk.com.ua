@@ -7,6 +7,7 @@ import { EdboModule } from '@/edbo/core/edbo.module'
 import { MailService } from '@/libs/mail/mail.service'
 import { UserService } from '@/user/user.service'
 
+import { ApiTokensModule } from './api-tokens/api-tokens.module'
 import { AppCheckModule } from './app-check/app-check.module'
 import { AppCheckVerifier } from './app-check/app-check.verifier'
 import { AuthController } from './auth.controller'
@@ -25,6 +26,7 @@ import { TwoFactorController } from './two-factor-auth/two-factor.controller'
 			inject: [ConfigService, AppCheckVerifier]
 		}),
 		PasswordRecoveryModule,
+		ApiTokensModule,
 		EdboModule
 	],
 	controllers: [AuthController, TwoFactorController],

@@ -10,6 +10,7 @@ import type { Request } from 'express'
 
 import { UserService } from '@/user/user.service'
 
+import { extractBearerToken } from '../api-tokens/api-token.util'
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 import { destroySession } from '../session.util'
 
@@ -56,6 +57,11 @@ export class AuthGuard implements CanActivate {
 		if (request.user) return true
 
 		if (!request.session.userId) {
+			// Застосунки (MCP-сервер) ходять з токеном замість cookie: сесії в них
+			// немає, а вхід у проді закритий reCAPTCHA.
+			const apiToken = extractBearerToken(request.headers.authorization)
+			if (apiToken) return this.authorizeApiToken(request, apiToken)
+
 			throw new UnauthorizedException(
 				'Користувач не авторизований. Будь ласка, увійдіть в систему, щоб отримати доступ.'
 			)
@@ -84,6 +90,25 @@ export class AuthGuard implements CanActivate {
 
 		request.user = user
 
+		return true
+	}
+
+	private async authorizeApiToken(
+		request: Request & { user?: unknown },
+		token: string
+	): Promise<boolean> {
+		const user = await this.userService.findByApiToken(token)
+		if (!user) {
+			throw new UnauthorizedException(
+				'Токен доступу недійсний, відкликаний або його строк минув. Підтвердіть доступ застосунку ще раз.'
+			)
+		}
+		if (!user.isActive) {
+			throw new UnauthorizedException(
+				'Ваш акаунт деактивовано. Зверніться до адміністратора.'
+			)
+		}
+		request.user = user
 		return true
 	}
 }

@@ -30,6 +30,8 @@ model User {
   isActive     Boolean @default(true) @map("is_active")
 
   tokens                          Token[]
+  apiTokens                       ApiToken[]
+  deviceAuthorizations            DeviceAuthorization[]
   student                         Student?
   teacher                         Teacher?
   assignedSubjectAssignments      TeacherLoadSubjectAssignment[] @relation("SubjectAssignedBy")
@@ -87,6 +89,62 @@ model Token {
 
   @@index([userId])
   @@map("tokens")
+}
+
+/// Токен доступу застосунку (MCP-сервер, скрипт) — замість cookie сесії.
+/// Видається лише через підтвердження в браузері (DeviceAuthorization), діє від
+/// імені користувача з його поточною роллю і перевіряється в AuthGuard
+/// (`Authorization: Bearer mkp_…`). У БД — лише SHA-256 від токена: сирий
+/// токен застосунок отримує один раз.
+model ApiToken {
+  id String @id @default(uuid())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id")
+
+  /// Назва застосунку, яку він повідомив під час запиту доступу.
+  name       String
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  /// Оновлюється не частіше ніж раз на кілька хвилин — без запису на кожен запит.
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("api_tokens")
+}
+
+/// Запит застосунку на доступ (device authorization grant, RFC 8628):
+/// застосунок отримує device_code і user_code, користувач підтверджує user_code
+/// на my.kpefk.com.ua/device, застосунок обмінює device_code на ApiToken.
+model DeviceAuthorization {
+  id String @id @default(uuid())
+
+  deviceCodeHash String                    @unique @map("device_code_hash")
+  /// Код, який бачить користувач: XXXX-XXXX без голосних і схожих символів.
+  userCode       String                    @unique @map("user_code")
+  clientName     String                    @map("client_name")
+  status         DeviceAuthorizationStatus @default(PENDING)
+  expiresAt      DateTime                  @map("expires_at")
+
+  /// Хто підтвердив або відхилив запит.
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?   @map("user_id")
+  decidedAt DateTime? @map("decided_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("device_authorizations")
+}
+
+enum DeviceAuthorizationStatus {
+  PENDING // Чекає на рішення користувача
+  APPROVED // Підтверджено, токен ще не забрано
+  DENIED // Відхилено
+  CONSUMED // Токен видано — повторно не обмінюється
 }
 
 /// List of user roles in the My KPEFK system
@@ -424,7 +482,7 @@ model Teacher {
 
   /// Ставка викладача (0.25 / 0.5 / 0.75 / 1.0 / 1.25 / 1.5).
   /// Пропорційно визначає ліміт навчального навантаження: 720 × rate год/рік.
-  rate Decimal @default(1.0) @db.Decimal(3, 2)
+  rate          Decimal  @default(1.0) @db.Decimal(3, 2)
   /// Ставка з картки ЄДЕБО (staffRate) — лише підказка: адміністратор ЄДЕБО може
   /// не оновити її на поточний рік, тож чинна ставка — `rate`, її задає коледж.
   /// Sync оновлює це поле щоразу, а `rate` заповнює лише при створенні картки.
