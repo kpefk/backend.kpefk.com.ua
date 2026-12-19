@@ -72,6 +72,10 @@ async function buildGroupMeta(
 	studyProgramName: string | null
 	/** Вступ на основі (ЄДЕБО) — визначає, який навчальний план потрібен групі */
 	baseQualificationName: string | null
+	/** Освітня програма ЄДЕБО — ключ до EducationalProgram.edeboId → спеціальності */
+	universityStudyProgramId: number | null
+	/** Рік вступу когорти (рік educationDateBegin) = Curriculum.entryYear */
+	entryYear: number | null
 	studentsCount: number
 	modifyDate: Date | null
 }> {
@@ -87,6 +91,8 @@ async function buildGroupMeta(
 				fullSpecialityName: true,
 				studyProgramName: true,
 				baseQualificationName: true,
+				universityStudyProgramId: true,
+				educationDateBegin: true,
 				modifyDate: true
 			},
 			orderBy: { createdAt: 'asc' }
@@ -106,9 +112,54 @@ async function buildGroupMeta(
 		fullSpecialityName: representative?.fullSpecialityName ?? null,
 		studyProgramName: representative?.studyProgramName ?? null,
 		baseQualificationName: representative?.baseQualificationName ?? null,
+		universityStudyProgramId:
+			representative?.universityStudyProgramId ?? null,
+		entryYear: representative?.educationDateBegin?.getUTCFullYear() ?? null,
 		studentsCount,
 		modifyDate: representative?.modifyDate ?? null
 	}
+}
+
+/** ОПП і спеціальність системи, до яких належить група. */
+interface GroupProgramRef {
+	educationalProgram: { id: string; name: string } | null
+	specialty: { id: string; code: string; name: string } | null
+}
+
+const NO_PROGRAM: GroupProgramRef = {
+	educationalProgram: null,
+	specialty: null
+}
+
+/**
+ * Спеціальність групи: universityStudyProgramId студентів → EducationalProgram.edeboId
+ * → Specialty (те саме правило, що й у GroupAccessService для завідувачів).
+ * Одним запитом на всі групи — довідник ОПП малий.
+ */
+async function resolvePrograms(
+	prisma: PrismaService,
+	edeboIds: Array<number | null>
+): Promise<Map<number, GroupProgramRef>> {
+	const ids = [...new Set(edeboIds.filter((id): id is number => id !== null))]
+	if (ids.length === 0) return new Map()
+	const programs = await prisma.educationalProgram.findMany({
+		where: { edeboId: { in: ids } },
+		select: {
+			id: true,
+			name: true,
+			edeboId: true,
+			specialty: { select: { id: true, code: true, name: true } }
+		}
+	})
+	const map = new Map<number, GroupProgramRef>()
+	for (const p of programs) {
+		if (p.edeboId === null) continue
+		map.set(p.edeboId, {
+			educationalProgram: { id: p.id, name: p.name },
+			specialty: p.specialty
+		})
+	}
+	return map
 }
 
 // ── Сервіс ────────────────────────────────────────────────────────
@@ -152,7 +203,16 @@ export class GroupsService {
 			})
 		)
 
-		return enriched
+		const programs = await resolvePrograms(
+			this.prisma,
+			enriched.map(g => g.universityStudyProgramId)
+		)
+		return enriched.map(g => ({
+			...g,
+			...((g.universityStudyProgramId !== null &&
+				programs.get(g.universityStudyProgramId)) ||
+				NO_PROGRAM)
+		}))
 	}
 
 	/**
@@ -190,8 +250,20 @@ export class GroupsService {
 		if (!group) throw new NotFoundException('Групу не знайдено.')
 
 		const meta = await buildGroupMeta(this.prisma, group.name)
+		const programs = await resolvePrograms(this.prisma, [
+			meta.universityStudyProgramId
+		])
+		const program =
+			(meta.universityStudyProgramId !== null &&
+				programs.get(meta.universityStudyProgramId)) ||
+			NO_PROGRAM
 		const { _count, ...rest } = group
-		return { ...rest, ...meta, studentsCount: _count.students }
+		return {
+			...rest,
+			...meta,
+			...program,
+			studentsCount: _count.students
+		}
 	}
 
 	// ── Куратор ───────────────────────────────────────────────────
