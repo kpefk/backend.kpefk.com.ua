@@ -13,6 +13,7 @@ import { PrismaService } from '@/prisma/prisma.service'
 import {
 	cohortEntryYearWhere,
 	decideCohortTarget,
+	dominantEntryYear,
 	promotionAcademicYear
 } from './cohort-transfer'
 import { AssignCuratorDto } from './dto/assign-curator.dto'
@@ -74,12 +75,12 @@ async function buildGroupMeta(
 	baseQualificationName: string | null
 	/** Освітня програма ЄДЕБО — ключ до EducationalProgram.edeboId → спеціальності */
 	universityStudyProgramId: number | null
-	/** Рік вступу когорти (рік educationDateBegin) = Curriculum.entryYear */
+	/** Рік вступу когорти (рік educationDateBegin більшості студентів) = Curriculum.entryYear */
 	entryYear: number | null
 	studentsCount: number
 	modifyDate: Date | null
 }> {
-	const [representative, studentsCount] = await Promise.all([
+	const [representative, cohort] = await Promise.all([
 		prisma.student.findFirst({
 			where: { groupName, ...contingentStudentWhere() },
 			select: {
@@ -92,13 +93,14 @@ async function buildGroupMeta(
 				studyProgramName: true,
 				baseQualificationName: true,
 				universityStudyProgramId: true,
-				educationDateBegin: true,
 				modifyDate: true
 			},
 			orderBy: { createdAt: 'asc' }
 		}),
-		prisma.student.count({
-			where: { groupName, ...contingentStudentWhere() }
+		// Дати вступу всіх студентів: рік вступу — за більшістю, не за «представником».
+		prisma.student.findMany({
+			where: { groupName, ...contingentStudentWhere() },
+			select: { educationDateBegin: true }
 		})
 	])
 
@@ -114,8 +116,8 @@ async function buildGroupMeta(
 		baseQualificationName: representative?.baseQualificationName ?? null,
 		universityStudyProgramId:
 			representative?.universityStudyProgramId ?? null,
-		entryYear: representative?.educationDateBegin?.getUTCFullYear() ?? null,
-		studentsCount,
+		entryYear: dominantEntryYear(cohort.map(s => s.educationDateBegin)),
+		studentsCount: cohort.length,
 		modifyDate: representative?.modifyDate ?? null
 	}
 }

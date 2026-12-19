@@ -1,4 +1,8 @@
-import { decideCohortTarget, promotionAcademicYear } from './cohort-transfer'
+import {
+	decideCohortTarget,
+	dominantEntryYear,
+	promotionAcademicYear
+} from './cohort-transfer'
 
 const moved = (entries: Record<string, number>) =>
 	new Map(Object.entries(entries))
@@ -37,5 +41,30 @@ describe('promotionAcademicYear', () => {
 		expect(promotionAcademicYear(new Date('2026-03-01T00:00:00Z'))).toBe(
 			'2025-2026'
 		)
+	})
+})
+
+describe('dominantEntryYear', () => {
+	const d = (iso: string) => new Date(iso)
+
+	it('кілька студентів додаткового набору не змінюють рік групи', () => {
+		expect(
+			dominantEntryYear([
+				d('2025-09-01'),
+				d('2025-09-01'),
+				d('2025-09-01'),
+				d('2026-09-01'),
+				null
+			])
+		).toBe(2025)
+	})
+
+	it('нічия — раніший рік', () => {
+		expect(dominantEntryYear([d('2026-09-01'), d('2025-09-01')])).toBe(2025)
+	})
+
+	it('без дат — null', () => {
+		expect(dominantEntryYear([null])).toBeNull()
+		expect(dominantEntryYear([])).toBeNull()
 	})
 })

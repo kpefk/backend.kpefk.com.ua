@@ -60,3 +60,30 @@ export function cohortEntryYearWhere(
 		}
 	}
 }
+
+/**
+ * Рік вступу групи — рік `educationDateBegin` більшості її студентів (та сама
+ * когорта, що й у reconcileCohortAssignments). Один студент тут не годиться:
+ * у групу 2-го курсу можуть дозарахувати кількох вступників додаткового набору,
+ * і вся група «стала б» набору поточного року. Нічия — раніший рік (основна когорта).
+ */
+export function dominantEntryYear(
+	dates: ReadonlyArray<Date | null>
+): number | null {
+	const counts = new Map<number, number>()
+	for (const date of dates) {
+		if (date === null) continue
+		const year = date.getUTCFullYear()
+		counts.set(year, (counts.get(year) ?? 0) + 1)
+	}
+	let best: { year: number; count: number } | null = null
+	for (const [year, count] of counts) {
+		if (
+			best === null ||
+			count > best.count ||
+			(count === best.count && year < best.year)
+		)
+			best = { year, count }
+	}
+	return best?.year ?? null
+}
