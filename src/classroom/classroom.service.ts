@@ -18,6 +18,18 @@ import { ClassroomPhoto } from './types/classroom-photo.type'
 const MAX_PHOTOS = 4
 
 /**
+ * Кабінети читає будь-який авторизований користувач, тож особисті дані
+ * завідувача у відповідь не потрапляють — як і в StaffService.toView().
+ */
+const TEACHER_PERSONAL_FIELDS = {
+	birthday: true,
+	personSexName: true,
+	countryName: true,
+	personId: true,
+	personCode: true
+} satisfies Prisma.TeacherOmit
+
+/**
  * Parses the JSON field from Prisma into a typed array of photos.
  * Prisma returns Json as JsonValue, so a double cast through unknown is required.
  * @param raw - Raw value from Prisma.
@@ -48,7 +60,7 @@ export class ClassroomService {
 	public async findById(id: string) {
 		const classroom = await this.prismaService.classroom.findUnique({
 			where: { id },
-			include: { teacher: true }
+			include: { teacher: { omit: TEACHER_PERSONAL_FIELDS } }
 		})
 
 		if (!classroom) {
@@ -101,7 +113,7 @@ export class ClassroomService {
 	public async findAll() {
 		return this.prismaService.classroom.findMany({
 			orderBy: { number: 'asc' },
-			include: { teacher: true }
+			include: { teacher: { omit: TEACHER_PERSONAL_FIELDS } }
 		})
 	}
 
@@ -118,7 +130,7 @@ export class ClassroomService {
 
 		return this.prismaService.classroom.findFirst({
 			where: { teacherId: teacher.id },
-			include: { teacher: true }
+			include: { teacher: { omit: TEACHER_PERSONAL_FIELDS } }
 		})
 	}
 

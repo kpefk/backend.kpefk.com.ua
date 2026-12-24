@@ -11,7 +11,8 @@ import { STAFF_MANAGE_ROLES } from './attestations.constants'
  * кабінетах і навантаженні потрібні ПІБ і посада, а не дата народження чи
  * код фізособи ЄДЕБО.
  */
-type PersonalField = 'birthday' | 'personSexName' | 'countryName' | 'personId'
+type PersonalField =
+	'birthday' | 'personSexName' | 'countryName' | 'personId' | 'personCode'
 
 /** Викладач у відповіді API: повний для керівництва, без особистих полів для решти. */
 export type StaffView = Teacher | Omit<Teacher, PersonalField>
@@ -81,6 +82,7 @@ export class StaffService {
 			personSexName: _personSexName,
 			countryName: _countryName,
 			personId: _personId,
+			personCode: _personCode,
 			...publicFields
 		} = teacher
 		return publicFields
