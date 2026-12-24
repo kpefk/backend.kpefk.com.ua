@@ -248,6 +248,25 @@ describe('Вбудовані документи коледжу', () => {
 		expect(text).not.toContain('{')
 	})
 
+	it('містить тексти форми з наказу й результат випускника у п. 4.5', async () => {
+		expect(await render('diploma')).toContain(
+			'У разі наявності в дипломі будь-яких розбіжностей перевагу має текст українською мовою.'
+		)
+		const honours = await render('addendum')
+		expect(honours).toMatch(
+			/Загальна класифікація[\s\S]+?\)\s+Диплом з відзнакою\n/
+		)
+		expect(honours).toContain(
+			'Профільна середня освіта є третім рівнем повної загальної середньої освіти'
+		)
+		const regular = await render('addendum', row({ isHonors: false }))
+		expect(regular).toContain('Диплом без відзнаки')
+		expect(regular).toContain('Diploma without honours')
+
+		const { buffer } = await generator(row()).generateOne('d1', 'addendum')
+		expect(new PizZip(buffer).file('word/media/nqf-uk.jpg')).not.toBeNull()
+	})
+
 	it('порожнє обовʼязкове поле друкується лінійкою, а не зникає', async () => {
 		const text = await render(
 			'addendum',
