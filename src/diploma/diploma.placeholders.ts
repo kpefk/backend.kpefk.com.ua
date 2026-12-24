@@ -7,49 +7,51 @@ import type { TemplateFileKind } from './diploma-template.service'
  * Використовуються для валідації при завантаженні файлу шаблону.
  */
 
+/** Плейсхолдер або кілька рівноцінних (досить одного з них). */
+type Requirement = string | readonly string[]
+
 /** Диплом — мапиться 1:1 на дані ЄДЕБО (ПІБ, документ, спеціальність, підпис, дата). */
-export const DIPLOMA_REQUIRED_PLACEHOLDERS = [
+export const DIPLOMA_REQUIRED_PLACEHOLDERS: readonly Requirement[] = [
 	'{lastNameUk}',
 	'{firstNameUk}',
 	'{documentSeries}',
 	'{documentNumber}',
 	'{graduateYear}',
-	'{specialityNameUk}',
+	['{specialityNameUk}', '{specialityFullUk}'],
 	'{issueDateUk}',
 	'{bossFio}'
-] as const
+]
 
-/** Додаток (diploma supplement) — двомовний, з циклом зведеної відомості §4.3. */
-export const ADDENDUM_REQUIRED_PLACEHOLDERS = [
+/**
+ * Додаток (diploma supplement) з циклом зведеної відомості §4.3. Англійські
+ * поля не вимагаються: додаток може бути лише державною мовою (наказ МОН
+ * № 466, п. III.1 Вимог).
+ */
+export const ADDENDUM_REQUIRED_PLACEHOLDERS: readonly Requirement[] = [
 	// Особа
 	'{lastNameUk}',
 	'{firstNameUk}',
-	'{lastNameEn}',
-	'{firstNameEn}',
 	// Документ
 	'{documentSeries}',
 	'{documentNumber}',
 	'{supplementId}',
 	// §6.2.2 — документ про освіту, підстава для вступу
 	'{entryDocumentUk}',
-	'{entryDocumentEn}',
 	// §7.1 — період навчання
-	'{studyPeriod}',
+	['{studyPeriod}', '{period}'],
 	// Цикл зведеної відомості §4.3
 	'{#components}',
 	'{code}',
 	'{nameUk}',
-	'{nameEn}',
 	'{ects}',
 	'{gradeUk}',
-	'{gradeEn}',
 	'{/components}',
 	'{totalEcts}'
-] as const
+]
 
 export function requiredPlaceholders(
 	kind: TemplateFileKind
-): readonly string[] {
+): readonly Requirement[] {
 	return kind === 'diploma'
 		? DIPLOMA_REQUIRED_PLACEHOLDERS
 		: ADDENDUM_REQUIRED_PLACEHOLDERS
@@ -73,5 +75,8 @@ export function findMissingPlaceholders(
 	kind: TemplateFileKind
 ): string[] {
 	const text = extractDocxText(buffer)
-	return requiredPlaceholders(kind).filter(p => !text.includes(p))
+	return requiredPlaceholders(kind)
+		.map(required => (typeof required === 'string' ? [required] : required))
+		.filter(variants => !variants.some(p => text.includes(p)))
+		.map(variants => variants.join(' або '))
 }

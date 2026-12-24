@@ -6,6 +6,7 @@ import PizZip from 'pizzip'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import type { DiplomaContextService } from './diploma-context.service'
 import {
 	DiplomaGeneratorService,
 	type DiplomaRow
@@ -219,7 +220,10 @@ function makeService(row: DiplomaRow): DiplomaGeneratorService {
 	const prisma = {
 		diploma: { findUnique: jest.fn().mockResolvedValue(row) }
 	} as unknown as PrismaService
-	return new DiplomaGeneratorService(prisma)
+	const contexts = {
+		load: jest.fn().mockResolvedValue(new Map())
+	} as unknown as DiplomaContextService
+	return new DiplomaGeneratorService(prisma, contexts)
 }
 
 /** Дістає чистий текст з .docx (word/document.xml без XML-тегів, з декодованими сутностями). */

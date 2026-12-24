@@ -12,6 +12,7 @@ import {
 	SetTemplateComponentsDto,
 	UpdateTemplateDto
 } from './dto/diploma.dto'
+import { officialTemplate } from './official/official-template'
 
 export type TemplateFileKind = 'diploma' | 'addendum'
 
@@ -97,6 +98,19 @@ export class DiplomaTemplateService {
 				orderIndex: c.orderIndex
 			})),
 			updatedAt: t.updatedAt.toISOString()
+		}
+	}
+
+	/** Вбудований шаблон: зразок із плейсхолдерами, який можна змінити у Word. */
+	public async officialFile(
+		kind: TemplateFileKind
+	): Promise<{ buffer: Buffer; filename: string }> {
+		return {
+			buffer: await officialTemplate(kind),
+			filename:
+				kind === 'diploma'
+					? 'Шаблон_диплом_наказ_466.docx'
+					: 'Шаблон_додаток_наказ_466.docx'
 		}
 	}
 

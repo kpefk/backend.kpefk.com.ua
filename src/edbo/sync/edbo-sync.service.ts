@@ -23,12 +23,16 @@ import {
 
 import { buildUpgradeUrlLookup } from './qualification-urls'
 import { isSpecialtyCodeCompatible } from './specialty-code'
+import {
+	type EdboStudyProgramAccreditation,
+	mapStudyProgramAccreditation
+} from './study-program-accreditation'
 import { SYNC_KEYS, SyncStateService } from './sync-state.service'
 import { TeacherSlugService } from './teacher-slug.service'
 
 // ── Типи відповіді ЄДЕБО API: освітні програми ───────────────────
 
-interface EdboStudyProgramRecord {
+interface EdboStudyProgramRecord extends EdboStudyProgramAccreditation {
 	universityStudyProgramId: number
 	studyProgramName: string
 	studyProgramNameEn: string | null
@@ -976,6 +980,7 @@ export class EdboSyncService {
 					edeboDateLastChange: record.dateLastChange
 						? new Date(record.dateLastChange)
 						: null,
+					...mapStudyProgramAccreditation(record),
 					isActive: !record.isBlocked,
 					syncedAt: new Date()
 				}

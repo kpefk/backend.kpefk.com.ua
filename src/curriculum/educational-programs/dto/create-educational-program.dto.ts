@@ -68,6 +68,15 @@ export class CreateEducationalProgramDto {
 	@MaxLength(100)
 	approvalOrderNumber?: string
 
+	@ApiPropertyOptional({
+		description:
+			'Програмні результати навчання (п. 4.2 додатка до диплома), кожен з нового рядка'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(20_000)
+	learningOutcomes?: string
+
 	@ApiPropertyOptional()
 	@IsOptional()
 	@IsString()

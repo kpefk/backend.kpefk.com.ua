@@ -96,6 +96,9 @@ export class EducationalProgramsService {
 				...(dto.approvalOrderNumber !== undefined && {
 					approvalOrderNumber: dto.approvalOrderNumber?.trim() ?? null
 				}),
+				...(dto.learningOutcomes !== undefined && {
+					learningOutcomes: dto.learningOutcomes?.trim() || null
+				}),
 				...(dto.notes !== undefined && { notes: dto.notes }),
 				...(dto.isActive !== undefined && { isActive: dto.isActive })
 			},

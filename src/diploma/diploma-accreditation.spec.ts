@@ -7,7 +7,7 @@ import {
  * Форматування рядка сертифіката про акредитацію та дат (DD/MM/YYYY).
  */
 describe('DiplomaGeneratorService — акредитація у buildData', () => {
-	const service = new DiplomaGeneratorService(null as never)
+	const service = new DiplomaGeneratorService(null as never, null as never)
 
 	const build = (template: Record<string, unknown>) =>
 		service.buildData({ components: [], template } as unknown as DiplomaRow)

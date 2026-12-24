@@ -12,6 +12,11 @@ import { PrismaService } from '@/prisma/prisma.service'
 
 /** Підмножина полів PhysPersonDocumentsEntity, які нас цікавлять. */
 interface EdboPhysPersonDocument {
+	/// Довідка API подає ключ як `id_PersonDocument`, приклади — без «_».
+	id_PersonDocument?: number | null
+	idPersonDocument?: number | null
+	isForeignEntrantDocument?: boolean | null
+	certificateNumbers?: string | null // свідоцтва про визнання іноземного документа
 	personDocumentTypeName: string | null
 	documentSeries: string | null
 	documentNumbers: string | null
@@ -88,9 +93,13 @@ export class DiplomaEdboService {
 	/**
 	 * Для кожного диплома партії з `edeboPersonCode` тягне документи особи з ЄДЕБО,
 	 * визначає документ-підставу для вступу та зберігає `entryDocumentUk/En`, `entryYearEnd`.
+	 *
+	 * Навантаження на ЄДЕБО — 2 запити на диплом (картка здобувача + документи
+	 * особи); `onlyMissing` обмежує їх дипломами, де документа ще немає.
 	 */
 	public async syncEntryDocuments(
-		batchId: string
+		batchId: string,
+		onlyMissing = false
 	): Promise<{ updated: number; skipped: number }> {
 		const batch = await this.prisma.diplomaBatch.findUnique({
 			where: { id: batchId }
@@ -98,7 +107,12 @@ export class DiplomaEdboService {
 		if (!batch) throw new NotFoundException('Партію не знайдено.')
 
 		const diplomas = await this.prisma.diploma.findMany({
-			where: { batchId },
+			where: {
+				batchId,
+				...(onlyMissing && {
+					OR: [{ entryDocumentUk: null }, { entryDocumentUk: '' }]
+				})
+			},
 			select: {
 				id: true,
 				edeboPersonCode: true,
@@ -152,7 +166,16 @@ export class DiplomaEdboService {
 					const docs = (await this.edbo.getPersonDocumentsSync(
 						d.edeboPersonCode
 					)) as unknown as EdboPhysPersonDocument[]
-					const entry = this.pickEntryDocument(docs, d.documentNumber)
+					const entryDocumentId = await this.fetchEntryDocumentId(
+						d.personEducationId ?? student?.educationId ?? null
+					)
+					const entry =
+						docs.find(
+							doc =>
+								entryDocumentId !== null &&
+								(doc.id_PersonDocument ??
+									doc.idPersonDocument) === entryDocumentId
+						) ?? this.pickEntryDocument(docs, d.documentNumber)
 					if (entry) {
 						data.entryDocumentUk = this.formatUk(entry)
 						data.entryDocumentEn = this.formatEn(entry)
@@ -352,6 +375,28 @@ export class DiplomaEdboService {
 	// ── Helpers ────────────────────────────────────────────────────────────────
 
 	/**
+	 * Документ, указаний у картці здобувача як підстава для вступу. Без нього
+	 * лишається евристика {@link pickEntryDocument}, яка помиляється, коли особа
+	 * після 9 класу здобула ще й повну середню освіту і вступала за нею.
+	 */
+	private async fetchEntryDocumentId(
+		educationId: number | null
+	): Promise<number | null> {
+		if (educationId === null) return null
+		try {
+			const info = await this.edbo.post<{
+				documentEducationId?: number | null
+			} | null>('/api/studentEducations/info', { educationId })
+			return info?.documentEducationId ?? null
+		} catch (e) {
+			this.logger.warn(
+				`Не вдалося отримати картку здобувача ${educationId}: ${String(e)}`
+			)
+			return null
+		}
+	}
+
+	/**
 	 * Документ-підстава для вступу: серед документів про освіту (isEntrantDocument),
 	 * не анульованих, виключаючи диплом, що видається (за номером). Якщо кількох —
 	 * беремо з найменшим роком закінчення (фундаментальна попередня освіта).
@@ -391,13 +436,22 @@ export class DiplomaEdboService {
 		if (sn) parts.push(sn)
 
 		const institution =
-			doc.documentIssuedUniversityFullName?.trim() ??
+			doc.documentIssuedUniversityFullName?.trim() ||
 			doc.documentIssued?.trim()
 		if (institution) parts.push(institution)
+
+		// Країну іноземного документа API не віддає — лінійка в тексті покаже,
+		// що її треба дописати.
+		const isForeign = doc.isForeignEntrantDocument === true
+		parts.push(isForeign ? 'країна видачі ____________' : 'Україна')
 
 		const dateStr = this.normalizeDate(doc.documentDateGet)
 		if (dateStr) parts.push(dateStr)
 
+		const recognition = doc.certificateNumbers?.trim()
+		if (isForeign && recognition) {
+			parts.push(`свідоцтво про визнання в Україні ${recognition}`)
+		}
 		return parts.join(', ')
 	}
 
@@ -414,7 +468,7 @@ export class DiplomaEdboService {
 		if (sn) parts.push(`No. ${sn}`)
 
 		const institution =
-			doc.documentIssuedUniversityFullName?.trim() ??
+			doc.documentIssuedUniversityFullName?.trim() ||
 			doc.documentIssued?.trim()
 		if (institution) parts.push(institution)
 
@@ -426,7 +480,8 @@ export class DiplomaEdboService {
 
 	/**
 	 * Повертає дату у форматі DD.MM.YYYY для додатка.
-	 * Підтримує вхідні формати: DD.MM.YYYY, YYYY-MM-DD, DD/MM/YYYY.
+	 * Підтримує вхідні формати: DD.MM.YYYY, YYYY-MM-DD (також із часом:
+	 * «2022-06-17T00:00:00+03:00»), DD/MM/YYYY.
 	 * Повертає порожній рядок якщо дата відсутня або не вдалося розпарсити.
 	 */
 	private normalizeDate(raw: string | null): string {
@@ -436,7 +491,7 @@ export class DiplomaEdboService {
 		const ddmmyyyy = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/)
 		if (ddmmyyyy) return `${ddmmyyyy[1]}.${ddmmyyyy[2]}.${ddmmyyyy[3]}`
 		// YYYY-MM-DD → DD.MM.YYYY
-		const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+		const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:T|$)/)
 		if (iso) return `${iso[3]}.${iso[2]}.${iso[1]}`
 		// DD/MM/YYYY → DD.MM.YYYY
 		const slash = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)

@@ -978,6 +978,20 @@ model EducationalProgram {
   /// Час останньої успішної синхронізації з ЄДЕБО
   syncedAt                    DateTime? @map("synced_at")
 
+  // ── Чинна акредитація ОПП (universityStudyPrograms/list) — п. 6.2.3 додатка ──
+  accrCertSeries        String?   @map("accr_cert_series")
+  accrCertNumber        String?   @map("accr_cert_number")
+  accrCertDate          DateTime? @map("accr_cert_date") // Дата видачі сертифіката
+  accrCertEndDate       DateTime? @map("accr_cert_end_date") // Строк дії
+  accrProtocolNumber    String?   @map("accr_protocol_number")
+  accrDecisionDate      DateTime? @map("accr_decision_date") // Дата рішення (протоколу)
+  accrInstitutionName   String?   @map("accr_institution_name")
+  accrInstitutionNameEn String?   @map("accr_institution_name_en")
+
+  /// Програмні результати навчання — п. 4.2 додатка до диплома. Ручне поле
+  /// (в ЄДЕБО їх немає): вводиться один раз на ОПП, sync не перезаписує.
+  learningOutcomes String? @map("learning_outcomes")
+
   curricula Curriculum[]
 
   createdAt DateTime @default(now()) @map("created_at")

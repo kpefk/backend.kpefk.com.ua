@@ -30,12 +30,15 @@ import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
 
+import { DiplomaAutofillService } from './diploma-autofill.service'
 import { DiplomaEdboService } from './diploma-edbo.service'
 import {
 	type DiplomaDocKind,
 	DiplomaGeneratorService
 } from './diploma-generator.service'
 import { DiplomaImportService } from './diploma-import.service'
+import { DiplomaReadinessService } from './diploma-readiness.service'
+import { DOCX_MIME, sendFile } from './diploma-response'
 import { DiplomaService } from './diploma.service'
 import {
 	ApplyBatchTemplateDto,
@@ -51,24 +54,6 @@ const DIPLOMA_ROLES = [
 	UserRole.ADMINISTRATOR
 ] as const
 
-function sendFile(
-	res: Response,
-	buffer: Buffer,
-	filename: string,
-	mime: string
-): void {
-	const asciiName = filename.replace(/[^\x20-\x7E]/g, '_')
-	res.set({
-		'Content-Type': mime,
-		'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
-		'Content-Length': String(buffer.length)
-	})
-	res.end(buffer)
-}
-
-const DOCX_MIME =
-	'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-
 @ApiTags('Дипломи')
 @ApiBearerAuth('access-token')
 @Controller('diplomas')
@@ -78,7 +63,9 @@ export class DiplomaController {
 		private readonly importService: DiplomaImportService,
 		private readonly diplomaService: DiplomaService,
 		private readonly generatorService: DiplomaGeneratorService,
-		private readonly edboEntryService: DiplomaEdboService
+		private readonly edboEntryService: DiplomaEdboService,
+		private readonly autofillService: DiplomaAutofillService,
+		private readonly readinessService: DiplomaReadinessService
 	) {}
 
 	// ── Import ─────────────────────────────────────────────────────────────────
@@ -158,10 +145,41 @@ export class DiplomaController {
 		summary:
 			'Підтягнути з ЄДЕБО документи про освіту (підстава для вступу) для партії'
 	})
+	@ApiQuery({
+		name: 'onlyMissing',
+		required: false,
+		description: 'true — лише для дипломів, де документа ще немає'
+	})
 	@Post('batches/:id/sync-entry-documents')
 	@HttpCode(HttpStatus.OK)
-	public syncEntryDocuments(@Param('id') id: string) {
-		return this.edboEntryService.syncEntryDocuments(id)
+	public syncEntryDocuments(
+		@Param('id') id: string,
+		@Query('onlyMissing') onlyMissing?: string
+	) {
+		return this.edboEntryService.syncEntryDocuments(
+			id,
+			onlyMissing === 'true'
+		)
+	}
+
+	@ApiOperation({
+		summary:
+			'Заповнити порожні дані партії з навчального плану, журналу оцінок і ЄДЕБО (внесене вручну не змінюється)'
+	})
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
+	@Post('batches/:id/autofill')
+	@HttpCode(HttpStatus.OK)
+	public autofill(@Param('id') id: string) {
+		return this.autofillService.autofillBatch(id)
+	}
+
+	@ApiOperation({
+		summary: 'Чого бракує дипломам партії для друку (незаповнені поля)'
+	})
+	@Get('batches/:id/readiness')
+	@HttpCode(HttpStatus.OK)
+	public readiness(@Param('id') id: string) {
+		return this.readinessService.checkBatch(id)
 	}
 
 	// ── Grade sheet ────────────────────────────────────────────────────────────

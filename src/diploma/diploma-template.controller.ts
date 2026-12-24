@@ -12,6 +12,7 @@ import {
 	Patch,
 	Post,
 	Put,
+	Res,
 	UploadedFile,
 	UseInterceptors
 } from '@nestjs/common'
@@ -24,10 +25,12 @@ import {
 } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
+import type { Response } from 'express'
 
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
 
+import { DOCX_MIME, sendFile } from './diploma-response'
 import {
 	DiplomaTemplateService,
 	type TemplateFileKind
@@ -56,6 +59,21 @@ export class DiplomaTemplateController {
 	@HttpCode(HttpStatus.OK)
 	public list() {
 		return this.service.list()
+	}
+
+	@ApiOperation({
+		summary:
+			'Вбудований .docx за формою наказу МОН № 466 — зразок для власного шаблону (kind: diploma | addendum)'
+	})
+	@Get('official/:kind')
+	public async official(
+		@Param('kind') kind: TemplateFileKind,
+		@Res() res: Response
+	) {
+		const { buffer, filename } = await this.service.officialFile(
+			kind === 'diploma' ? 'diploma' : 'addendum'
+		)
+		sendFile(res, buffer, filename, DOCX_MIME)
 	}
 
 	@ApiOperation({ summary: 'Шаблон + структура ОК' })

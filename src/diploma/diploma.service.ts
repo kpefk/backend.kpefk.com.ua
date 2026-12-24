@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { DiplomaGrade, type Prisma } from '@prisma/client'
+import { type Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
-import { HONORS_EXCELLENT_RATIO } from './diploma.constants'
+import { computeHonors } from './diploma-honors'
 import { SetGradesDto, UpdateDiplomaDto } from './dto/diploma.dto'
 
 type ComponentRow = Prisma.DiplomaComponentGetPayload<object>
@@ -304,7 +304,7 @@ export class DiplomaService {
 			qualificationWorkTitleUk: d.qualificationWorkTitleUk,
 			qualificationWorkTitleEn: d.qualificationWorkTitleEn,
 			isHonors: d.isHonors,
-			honorsSuggested: this.computeHonors(d.components),
+			honorsSuggested: computeHonors(d.components),
 			status: d.status,
 			totalEcts: this.totalEcts(d.components),
 			components
@@ -435,7 +435,7 @@ export class DiplomaService {
 		})
 		await this.prisma.diploma.update({
 			where: { id },
-			data: { isHonors: this.computeHonors(components) }
+			data: { isHonors: computeHonors(components) }
 		})
 
 		return this.getDiploma(id)
@@ -448,35 +448,5 @@ export class DiplomaService {
 			(sum, c) => sum + (c.ects === null ? 0 : Number(c.ects)),
 			0
 		)
-	}
-
-	/**
-	 * §4.5: диплом з відзнакою — ≥75% «Відмінно» серед оцінюваних ОК (за шкалою),
-	 * без «Задовільно», а підсумкова атестація — «Відмінно».
-	 * «Зараховано» (PASSED) у відсотку не враховується.
-	 */
-	private computeHonors(components: ComponentRow[]): boolean {
-		const scaled = components.filter(
-			c =>
-				c.grade === DiplomaGrade.EXCELLENT ||
-				c.grade === DiplomaGrade.GOOD ||
-				c.grade === DiplomaGrade.SATISFACTORY
-		)
-		if (scaled.length === 0) return false
-		if (scaled.some(c => c.grade === DiplomaGrade.SATISFACTORY))
-			return false
-
-		const excellent = scaled.filter(
-			c => c.grade === DiplomaGrade.EXCELLENT
-		).length
-		if (excellent / scaled.length < HONORS_EXCELLENT_RATIO) return false
-
-		const attestations = components.filter(
-			c => c.type === 'ATTESTATION' && c.grade
-		)
-		if (attestations.some(c => c.grade !== DiplomaGrade.EXCELLENT))
-			return false
-
-		return true
 	}
 }

@@ -98,3 +98,73 @@ describe('DiplomaEdboService.findAccreditation', () => {
 		expect(hit).toBeUndefined()
 	})
 })
+
+describe('DiplomaEdboService.syncEntryDocuments', () => {
+	const savedDocument = (update: jest.Mock): string | undefined =>
+		(update.mock.calls as [{ data: { entryDocumentUk?: string } }][])[0][0]
+			.data.entryDocumentUk
+
+	const doc = (id: number, name: string, yearEnd: number) => ({
+		id_PersonDocument: id,
+		personDocumentTypeName: name,
+		documentSeries: 'AA',
+		documentNumbers: String(id),
+		documentDateGet: `${yearEnd}-06-17T00:00:00+03:00`,
+		documentIssued: 'Ліцей № 1',
+		documentIssuedUniversityFullName: '',
+		isEntrantDocument: 1,
+		yearEnd
+	})
+
+	function setup(post: jest.Mock) {
+		const update = jest.fn()
+		const prisma = {
+			diplomaBatch: { findUnique: jest.fn().mockResolvedValue({}) },
+			diploma: {
+				findMany: jest.fn().mockResolvedValue([
+					{
+						id: 'd1',
+						edeboPersonCode: 'p',
+						documentNumber: null,
+						personEducationId: 77
+					}
+				]),
+				update
+			},
+			student: { findMany: jest.fn().mockResolvedValue([]) }
+		}
+		const edbo = {
+			post,
+			getPersonDocumentsSync: jest
+				.fn()
+				.mockResolvedValue([
+					doc(1, 'Свідоцтво про базову середню освіту', 2020),
+					doc(2, 'Свідоцтво про повну загальну середню освіту', 2022)
+				])
+		}
+		const service = new DiplomaEdboService(
+			prisma as never,
+			edbo as never,
+			null as never
+		)
+		return { service, update }
+	}
+
+	it('бере документ, указаний у картці, а не найдавніший', async () => {
+		const { service, update } = setup(
+			jest.fn().mockResolvedValue({ documentEducationId: 2 })
+		)
+		await service.syncEntryDocuments('b1')
+		expect(savedDocument(update)).toBe(
+			'Свідоцтво про повну загальну середню освіту, AA 2, Ліцей № 1, Україна, 17.06.2022'
+		)
+	})
+
+	it('без картки ЄДЕБО повертається до евристики', async () => {
+		const { service, update } = setup(
+			jest.fn().mockRejectedValue(new Error('timeout'))
+		)
+		await service.syncEntryDocuments('b1')
+		expect(savedDocument(update)).toContain('17.06.2020')
+	})
+})

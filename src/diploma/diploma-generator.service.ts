@@ -1,15 +1,23 @@
-import {
-	BadRequestException,
-	Injectable,
-	NotFoundException
-} from '@nestjs/common'
+import { Injectable, NotFoundException } from '@nestjs/common'
 import { type Prisma } from '@prisma/client'
 import Docxtemplater from 'docxtemplater'
 import PizZip from 'pizzip'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import {
+	type AccreditationFacts,
+	admissionRequirementsUk,
+	type DiplomaContext,
+	EMPTY_CONTEXT,
+	institutionInstrumental,
+	programLengthUk,
+	splitSpeciality
+} from './diploma-context'
+import { DiplomaContextService } from './diploma-context.service'
+import { withBlanks } from './diploma-required-fields'
 import { GRADE_LABELS } from './diploma.constants'
+import { officialTemplate } from './official/official-template'
 
 export type DiplomaDocKind = 'diploma' | 'addendum'
 
@@ -58,7 +66,10 @@ export interface GeneratedDoc {
 
 @Injectable()
 export class DiplomaGeneratorService {
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly contexts: DiplomaContextService
+	) {}
 
 	public async generateOne(
 		id: string,
@@ -69,7 +80,8 @@ export class DiplomaGeneratorService {
 			include: DIPLOMA_INCLUDE
 		})
 		if (!diploma) throw new NotFoundException('Диплом не знайдено.')
-		return this.renderDiploma(diploma, kind)
+		const contexts = await this.contexts.load([diploma])
+		return this.renderDiploma(diploma, kind, contexts.get(id))
 	}
 
 	/** Генерує всі дипломи партії одного виду в zip. */
@@ -84,21 +96,14 @@ export class DiplomaGeneratorService {
 		if (diplomas.length === 0)
 			throw new NotFoundException('У партії немає дипломів.')
 
+		const contexts = await this.contexts.load(diplomas)
 		const zip = new PizZip()
 		const usedNames = new Set<string>()
-		let added = 0
 		for (const d of diplomas) {
-			if (!this.templateBuffer(d, kind)) continue
-			const doc = this.renderDiploma(d, kind)
+			const doc = await this.renderDiploma(d, kind, contexts.get(d.id))
 			// Унікалізуємо назву в архіві: тезки не повинні перезаписувати один одного.
 			const filename = this.uniqueName(usedNames, doc.filename)
 			zip.file(filename, doc.buffer)
-			added++
-		}
-		if (added === 0) {
-			throw new BadRequestException(
-				'Жоден диплом не має шаблону з потрібним .docx. Призначте шаблони.'
-			)
 		}
 		const buffer = zip.generate({
 			type: 'nodebuffer',
@@ -110,26 +115,25 @@ export class DiplomaGeneratorService {
 
 	// ── Render ─────────────────────────────────────────────────────────────────
 
-	private renderDiploma(
+	/**
+	 * Файл, завантажений у призначений шаблон, має перевагу; без нього діє
+	 * вбудована форма, затверджена наказом МОН № 466.
+	 */
+	private async renderDiploma(
 		diploma: DiplomaRow,
-		kind: DiplomaDocKind
-	): GeneratedDoc {
-		const templateBuf = this.templateBuffer(diploma, kind)
-		if (!templateBuf) {
-			throw new BadRequestException(
-				kind === 'diploma'
-					? 'Для шаблону не завантажено файл диплома (.docx).'
-					: 'Для шаблону не завантажено файл додатка (.docx).'
-			)
-		}
+		kind: DiplomaDocKind,
+		context: DiplomaContext = EMPTY_CONTEXT
+	): Promise<GeneratedDoc> {
+		const uploaded = this.templateBuffer(diploma, kind)
+		const data = this.buildData(diploma, context)
 
-		const zip = new PizZip(templateBuf)
+		const zip = new PizZip(uploaded ?? (await officialTemplate(kind)))
 		const doc = new Docxtemplater(zip, {
 			paragraphLoop: true,
 			linebreaks: true,
 			nullGetter: () => ''
 		})
-		doc.render(this.buildData(diploma))
+		doc.render(uploaded ? data : withBlanks(data, kind))
 
 		const buffer = doc.getZip().generate({
 			type: 'nodebuffer',
@@ -177,12 +181,26 @@ export class DiplomaGeneratorService {
 	// ── Data for docxtemplater ───────────────────────────────────────────────────
 
 	/** Публічний для тестів повноти заповнення плейсхолдерів. */
-	public buildData(d: DiplomaRow): Record<string, unknown> {
+	public buildData(
+		d: DiplomaRow,
+		ctx: DiplomaContext = EMPTY_CONTEXT
+	): Record<string, unknown> {
 		const total = d.components.reduce(
 			(s, c) => s + (c.ects === null ? 0 : Number(c.ects)),
 			0
 		)
 		const t = d.template
+		const accreditation = ctx.accreditation ?? this.templateAccreditation(t)
+		const speciality = splitSpeciality(d.specialityName)
+		const specialityEn = splitSpeciality(d.specialityNameEn)
+		const specialityCode =
+			ctx.specialityCode ??
+			speciality.code ??
+			t?.specialtyCode?.trim() ??
+			''
+		const universityName =
+			d.universityPrintName?.trim() || ctx.institution?.name || ''
+		const verbs = this.genderedVerbs(d.sexName)
 
 		return {
 			// Особа
@@ -211,8 +229,17 @@ export class DiplomaGeneratorService {
 			// Академічне (per-diploma, з XML ЄДЕБО)
 			specialityNameUk: d.specialityName ?? '',
 			specialityNameEn: d.specialityNameEn ?? '',
-			studyProgramNameUk: d.studyProgramName ?? '',
-			studyProgramNameEn: d.studyProgramNameEn ?? '',
+			specialityFullUk: speciality.name
+				? join(specialityCode, speciality.name)
+				: '',
+			specialityFullEn: specialityEn.name
+				? join(specialityCode, specialityEn.name)
+				: '',
+			specializationUk: ctx.specializationUk ?? '',
+			studyProgramNameUk:
+				d.studyProgramName?.trim() || ctx.studyProgramNameUk || '',
+			studyProgramNameEn:
+				d.studyProgramNameEn?.trim() || ctx.studyProgramNameEn || '',
 			qualificationName: d.qualificationName ?? '',
 			accreditationName: d.accreditationName ?? '',
 			accreditationNameEn: d.accreditationNameEn ?? '',
@@ -221,7 +248,7 @@ export class DiplomaGeneratorService {
 			paymentTypeName: d.paymentTypeName ?? '', // Джерело фінансування (Бюджет/Контракт)
 			educationFormName: d.educationFormName ?? '', // Форма навчання (Денна/Заочна)
 			// Підпис / заклад
-			universityNameUk: d.universityPrintName ?? '',
+			universityNameUk: universityName,
 			universityNameEn: d.universityPrintNameEn ?? '',
 			bossFio: d.bossFio ?? '',
 			bossFioEn: d.bossFioEn ?? '',
@@ -248,7 +275,7 @@ export class DiplomaGeneratorService {
 				gradeEn: c.grade ? GRADE_LABELS[c.grade].en : ''
 			})),
 			// Шаблонні поля (однакові для всіх дипломів одного шаблону)
-			specialityCode: t?.specialtyCode ?? '',
+			specialityCode,
 			qualificationNameUk: t?.qualificationNameUk ?? '',
 			qualificationNameUk2: t?.qualificationNameUk2 ?? '',
 			qualificationNameEn: t?.qualificationNameEn ?? '',
@@ -256,42 +283,125 @@ export class DiplomaGeneratorService {
 			degreeNameUk: t?.degreeNameUk ?? '',
 			degreeNameEn: t?.degreeNameEn ?? '',
 			studyPeriod: this.studyPeriod(d, t?.studyPeriod ?? null),
-			accrCertSeries: t?.accrCertSeries ?? '',
-			accrCertNumber: t?.accrCertNumber ?? '',
-			accrCertDate: this.fmtAccrDate(t?.accrCertDate ?? null),
-			accrCertEndDate: this.fmtAccrDate(t?.accrCertEndDate ?? null),
-			accrProtocolNumber: t?.accrProtocolNumber ?? '',
-			accrInstitutionName: t?.accrInstitutionName ?? '',
-			accrInstitutionNameEn: t?.accrInstitutionNameEn ?? '',
+			accrCertSeries: accreditation?.series ?? '',
+			accrCertNumber: accreditation?.number ?? '',
+			accrCertDate: this.fmtAccrDate(
+				accreditation?.certDate ?? accreditation?.decisionDate ?? null
+			),
+			accrCertEndDate: this.fmtAccrDate(accreditation?.endDate ?? null),
+			accrProtocolNumber: accreditation?.protocol ?? '',
+			accrInstitutionName: accreditation?.institution ?? '',
+			accrInstitutionNameEn: accreditation?.institutionEn ?? '',
 			// Готовий рядок сертифіката про акредитацію (з датою DD/MM/YYYY).
-			accreditationText: this.accreditationText(t)
+			accreditationText: this.accreditationText(accreditation),
+			// «акредитована ким»: спершу орган із замовлення документа
+			accreditedByUk: institutionInstrumental(
+				d.accreditationName?.trim() || accreditation?.institution
+			),
+			accreditedByEn:
+				d.accreditationNameEn?.trim() ||
+				accreditation?.institutionEn ||
+				'',
+			// Поля форми наказу МОН № 466 — збираються з даних системи
+			...verbs,
+			qualificationFullUk:
+				d.qualificationName?.trim() ||
+				join(
+					t?.qualificationNameUk?.trim() ||
+						'Фаховий молодший бакалавр',
+					t?.qualificationNameUk2?.trim() ?? ''
+				),
+			professionalQualificationUk: ctx.professionalQualificationUk ?? '',
+			institutionStatusUk: [universityName, ctx.institution?.statusUk]
+				.filter(Boolean)
+				.join('. '),
+			contactsUk: ctx.institution?.contactsUk ?? '',
+			programLengthUk: programLengthUk(ctx.curriculum),
+			admissionRequirementsUk: admissionRequirementsUk(
+				ctx.curriculum?.admissionBasis ?? null
+			),
+			learningOutcomesUk: ctx.learningOutcomesUk ?? '',
+			studyPlaces: [
+				{
+					name: universityName,
+					period: this.studyPeriod(d, t?.studyPeriod ?? null)
+				},
+				...ctx.mobility.map(m => ({
+					name: `${m.name} (програма академічної мобільності)`,
+					period: `${this.fmtBirthday(m.from)}-${this.fmtBirthday(m.to)}`
+				}))
+			]
+		}
+	}
+
+	/** Дієслова диплома за статтю; невідома стать → нейтральна форма «(ла)». */
+	private genderedVerbs(sexName: string | null): {
+		graduatedVerb: string
+		obtainedVerb: string
+	} {
+		if (/^чол/i.test(sexName ?? ''))
+			return { graduatedVerb: 'закінчив', obtainedVerb: 'Здобув' }
+		if (/^жін/i.test(sexName ?? ''))
+			return { graduatedVerb: 'закінчила', obtainedVerb: 'Здобула' }
+		return { graduatedVerb: 'закінчив(ла)', obtainedVerb: 'Здобув(ла)' }
+	}
+
+	/**
+	 * Акредитація зі шаблону — запасне джерело, доки ОПП не синхронізовано.
+	 * Дата там одна, і вона друкується як дата рішення.
+	 */
+	private templateAccreditation(
+		t: DiplomaRow['template']
+	): AccreditationFacts | null {
+		if (!t) return null
+		return {
+			series: t.accrCertSeries,
+			number: t.accrCertNumber,
+			certDate: null,
+			endDate: t.accrCertEndDate,
+			protocol: t.accrProtocolNumber,
+			decisionDate: t.accrCertDate,
+			institution: t.accrInstitutionName,
+			institutionEn: t.accrInstitutionNameEn
 		}
 	}
 
 	/**
 	 * Композитний рядок сертифіката про акредитацію, напр.:
 	 * «Сертифікат про акредитацію серія ДС № 006743, виданий Державною службою
-	 *  якості освіти України (протокол № 13 від 08/12/2025)».
+	 *  якості освіти України (протокол № 13 від 08/12/2025), дійсний до 01/07/2030».
 	 * Порожні частини акуратно опускаються (без «протокол №  від»).
 	 */
-	private accreditationText(t: DiplomaRow['template']): string {
-		const series = t?.accrCertSeries?.trim() ?? ''
-		const number = t?.accrCertNumber?.trim() ?? ''
-		const institution = t?.accrInstitutionName?.trim() ?? ''
-		const protocol = t?.accrProtocolNumber?.trim() ?? ''
-		const date = this.fmtAccrDate(t?.accrCertDate ?? null)
+	private accreditationText(a: AccreditationFacts | null): string {
+		const series = a?.series?.trim() ?? ''
+		const number = a?.number?.trim() ?? ''
+		const institution = institutionInstrumental(a?.institution)
+		const protocol = a?.protocol?.trim() ?? ''
+		const certDate = this.fmtAccrDate(a?.certDate ?? null)
+		const decisionDate = this.fmtAccrDate(a?.decisionDate ?? null)
+		const endDate = this.fmtAccrDate(a?.endDate ?? null)
 
-		if (!series && !number && !institution && !protocol && !date) return ''
+		const known = [
+			series,
+			number,
+			institution,
+			protocol,
+			certDate,
+			decisionDate
+		]
+		if (!known.some(Boolean)) return ''
 
 		let s = 'Сертифікат про акредитацію'
 		if (series) s += ` серія ${series}`
 		if (number) s += ` № ${number}`
+		if (certDate) s += ` від ${certDate}`
 		if (institution) s += `, виданий ${institution}`
 
 		const inner: string[] = []
 		if (protocol) inner.push(`протокол № ${protocol}`)
-		if (date) inner.push(`від ${date}`)
+		if (decisionDate) inner.push(`від ${decisionDate}`)
 		if (inner.length > 0) s += ` (${inner.join(' ')})`
+		if (endDate) s += `, дійсний до ${endDate}`
 
 		return s
 	}
@@ -364,4 +474,9 @@ export class DiplomaGeneratorService {
 			.join(' ')
 		return `${initials} ${surname}`
 	}
+}
+
+/** З'єднує непорожні частини пробілом. */
+function join(...parts: string[]): string {
+	return parts.filter(Boolean).join(' ')
 }

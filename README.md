@@ -73,7 +73,7 @@ Every route requires authentication by default; see
 - **Credit recognition** — recognition of previously earned credits; non-formal education capped at 25 % of the programme (or the specialty's limit) and never covers attestation (Наказ МОН № 130)
 - **Academic certificates** — академічна довідка for students who did not complete the programme, with an issue register and a content snapshot (Наказ МОН № 510, п. 10.2)
 - **Academic mobility** — academic mobility records
-- **Diplomas** — EDBO ODM XML import, consolidated grade sheet, diploma and supplement generation from per-specialty DOCX templates
+- **Diplomas** — EDBO ODM XML import, consolidated grade sheet, diploma and supplement generation in Word. Built-in templates follow the form approved by MES order No. 466 of 26.04.2021 (bilingual diploma, Ukrainian supplement); a per-specialty DOCX uploaded by staff takes precedence. Autofill takes components, grades and study period from the curriculum and grade records, accreditation and the entry document from EDBO, and never overwrites manual input; the readiness report lists what is still missing
 
 ### Integrations and operations
 
@@ -690,7 +690,7 @@ bunx prisma studio
 | Surveys | `/surveys/` | Surveys and results |
 | Credit recognition | `/credit-recognitions/` | Recognition of earned credits |
 | Academic mobility | `/academic-mobility/` | Mobility records |
-| Diplomas | `/diplomas/`, `/diploma-templates/` | Import, generation, templates |
+| Diplomas | `/diplomas/`, `/diploma-templates/` | Import, generation, templates. `POST /diplomas/batches/:id/autofill`, `GET /diplomas/batches/:id/readiness`; `GET /diploma-templates/official/:kind` downloads the built-in form as a starting point for a custom template |
 | Admissions | `/admissions/`, `/admissions/integration/` | Admission campaign reports and sync; VSTUP read-only integration (API key) |
 | Google Classroom | `/google-classroom/` | Courses, sync, grade import into the journal |
 | EDBO Sync | `/edbo/sync/` | Manual sync triggers |
