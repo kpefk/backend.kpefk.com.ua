@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -27,6 +28,7 @@ import { SubgroupsService } from './subgroups.service'
 @ApiBearerAuth('access-token')
 @Controller('subgroups')
 @Authorization(...SUBGROUP_MANAGER_ROLES)
+@ApiKeyAccess('subgroups')
 export class SubgroupsController {
 	public constructor(private readonly subgroupsService: SubgroupsService) {}
 

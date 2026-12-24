@@ -16,6 +16,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 import type { Request, Response } from 'express'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -35,6 +39,7 @@ import {
 @ApiBearerAuth('access-token')
 @Controller('admissions')
 @Authorization(...ADMISSIONS_MANAGE_ROLES)
+@ApiKeyAccess('admissions')
 export class AdmissionsController {
 	public constructor(
 		private readonly service: AdmissionsService,
@@ -144,6 +149,8 @@ export class AdmissionsController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post('sync')
 	@HttpCode(HttpStatus.OK)
+	// Масові запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public sync(@Body() dto: SyncAdmissionsDto) {
 		return this.syncService.syncYear(dto.year)
 	}
@@ -208,6 +215,8 @@ export class AdmissionsController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post('auto-register')
 	@HttpCode(HttpStatus.OK)
+	// Створює акаунти користувачів — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public autoRegister(
 		@Body() dto: SyncAdmissionsDto,
 		@Authorized('id') userId: string
@@ -221,6 +230,8 @@ export class AdmissionsController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post('fetch-education-docs')
 	@HttpCode(HttpStatus.OK)
+	// Масові запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public fetchEducationDocs(@Body() dto: SyncAdmissionsDto) {
 		return this.syncService.fetchEntryEducationDocs(dto.year)
 	}

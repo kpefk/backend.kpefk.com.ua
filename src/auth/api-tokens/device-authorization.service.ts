@@ -211,7 +211,7 @@ export class DeviceAuthorizationService {
 	public assertBrowserSession(sessionUserId: string | undefined): void {
 		if (!sessionUserId) {
 			throw new ForbiddenException(
-				'Підтвердити доступ застосунку можна лише з браузера, увійшовши в MyKPEFK.'
+				'Надати доступ до акаунта можна лише з браузера, увійшовши в MyKPEFK.'
 			)
 		}
 	}

@@ -23,6 +23,7 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -53,6 +54,7 @@ const MANAGER_ROLES = [
 @Controller('teacher-load')
 // За замовчуванням доступ лише керівництву; окремі ендпоінти послаблюють/звужують.
 @Authorization(...MANAGER_ROLES)
+@ApiKeyAccess('teacher-load')
 export class TeacherLoadController {
 	public constructor(
 		private readonly teacherLoadService: TeacherLoadService,

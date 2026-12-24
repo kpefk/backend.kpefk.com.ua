@@ -28,6 +28,10 @@ import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
@@ -73,6 +77,7 @@ const SHEET_SOURCE_KINDS: Record<SheetSourceKind, SheetSourceKind> = {
 @ApiBearerAuth('access-token')
 @Controller('diplomas')
 @Authorization(...DIPLOMA_ROLES)
+@ApiKeyAccess('diplomas')
 export class DiplomaController {
 	public constructor(
 		private readonly importService: DiplomaImportService,
@@ -168,6 +173,8 @@ export class DiplomaController {
 	})
 	@Post('batches/:id/sync-entry-documents')
 	@HttpCode(HttpStatus.OK)
+	// Запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public syncEntryDocuments(
 		@Param('id') id: string,
 		@Query('onlyMissing') onlyMissing?: string
@@ -240,6 +247,8 @@ export class DiplomaController {
 	@ApiQuery({ name: 'search', required: false })
 	@Get('edbo/accreditation')
 	@HttpCode(HttpStatus.OK)
+	// Запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public getEdboAccreditation(@Query('search') search?: string) {
 		return this.edboEntryService.lookupAccreditation(search)
 	}
@@ -250,6 +259,8 @@ export class DiplomaController {
 	})
 	@Post('edbo/accreditation/sync')
 	@HttpCode(HttpStatus.OK)
+	// Запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public syncAccreditation() {
 		return this.edboEntryService.syncAccreditationData()
 	}

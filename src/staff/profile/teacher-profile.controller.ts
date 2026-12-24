@@ -24,6 +24,11 @@ import { Throttle } from '@nestjs/throttler'
 import { TeacherProfileSection } from '@prisma/client'
 import type { Request, Response } from 'express'
 
+import { NON_STUDENT_ROLES } from '@/auth/api-tokens/api-key-scopes'
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { Public } from '@/auth/decorators/public.decorator'
@@ -52,6 +57,7 @@ import {
 @ApiBearerAuth('access-token')
 @Controller('staff')
 @Authorization()
+@ApiKeyAccess('staff', NON_STUDENT_ROLES)
 export class TeacherProfileController {
 	public constructor(
 		private readonly service: TeacherProfileService,
@@ -191,6 +197,8 @@ export class TeacherProfileController {
 	@Throttle({ default: { ttl: 60_000, limit: 5 } })
 	@Post(':teacherId/profile/education/sync')
 	@HttpCode(HttpStatus.OK)
+	// Запити до ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public syncEducation(
 		@Param('teacherId') teacherId: string,
 		@Authorized() user: CurrentUser

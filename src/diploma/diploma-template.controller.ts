@@ -27,6 +27,7 @@ import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
 
@@ -51,6 +52,7 @@ const DIPLOMA_ROLES = [
 @ApiBearerAuth('access-token')
 @Controller('diploma-templates')
 @Authorization(...DIPLOMA_ROLES)
+@ApiKeyAccess('diplomas')
 export class DiplomaTemplateController {
 	public constructor(private readonly service: DiplomaTemplateService) {}
 

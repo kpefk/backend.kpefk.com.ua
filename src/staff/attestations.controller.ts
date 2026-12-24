@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -23,6 +24,7 @@ import { UpdateAttestationDto } from './dto/update-attestation.dto'
 @ApiBearerAuth('access-token')
 @Controller('staff/:teacherId/attestations')
 @Authorization(...STAFF_MANAGE_ROLES)
+@ApiKeyAccess('staff')
 export class TeacherAttestationsController {
 	public constructor(private readonly service: AttestationsService) {}
 

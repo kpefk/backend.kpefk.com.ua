@@ -19,6 +19,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { CreateGroupAssignmentDto } from './dto/create-group-assignment.dto'
@@ -28,6 +29,7 @@ import { GroupAssignmentsService } from './group-assignments.service'
 @ApiBearerAuth('access-token')
 @Controller('group-curriculum-assignments')
 @Authorization()
+@ApiKeyAccess('curriculum')
 export class GroupAssignmentsController {
 	public constructor(
 		private readonly assignmentsService: GroupAssignmentsService

@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common'
+import { DiscoveryModule } from '@nestjs/core'
 
 import { UserModule } from '@/user/user.module'
 
+import { ApiKeyCatalogService } from './api-key-catalog.service'
 import {
 	ApiTokensController,
 	DeviceAuthorizationController
@@ -9,10 +11,17 @@ import {
 import { ApiTokensService } from './api-tokens.service'
 import { DeviceAuthorizationService } from './device-authorization.service'
 
-/** Токени застосунків (MCP) і їх видача через підтвердження в браузері. */
+/**
+ * Персональні API-ключі з вибраними правами і токени застосунків (MCP), які
+ * видаються через підтвердження в браузері.
+ */
 @Module({
-	imports: [UserModule],
+	imports: [UserModule, DiscoveryModule],
 	controllers: [DeviceAuthorizationController, ApiTokensController],
-	providers: [ApiTokensService, DeviceAuthorizationService]
+	providers: [
+		ApiTokensService,
+		ApiKeyCatalogService,
+		DeviceAuthorizationService
+	]
 })
 export class ApiTokensModule {}

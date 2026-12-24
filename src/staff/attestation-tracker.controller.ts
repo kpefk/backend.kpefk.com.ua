@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, HttpStatus, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { STAFF_MANAGE_ROLES } from './attestations.constants'
@@ -11,6 +12,7 @@ import { AttestationDueQueryDto } from './dto/attestation-due-query.dto'
 @ApiBearerAuth('access-token')
 @Controller('attestations')
 @Authorization(...STAFF_MANAGE_ROLES)
+@ApiKeyAccess('staff')
 export class AttestationTrackerController {
 	public constructor(private readonly service: AttestationsService) {}
 

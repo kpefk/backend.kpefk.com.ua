@@ -17,6 +17,10 @@ import {
 } from '@nestjs/swagger'
 import { Student, StudentEducationStatus, UserRole } from '@prisma/client'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { ProvisionResult } from '@/libs/google-workspace/google-workspace.service'
 
@@ -35,6 +39,7 @@ import { BulkProvisionResult, StudentService } from './student.service'
 	UserRole.DIRECTOR,
 	UserRole.ADMINISTRATOR
 )
+@ApiKeyAccess('students')
 export class StudentController {
 	public constructor(private readonly studentService: StudentService) {}
 
@@ -111,6 +116,8 @@ export class StudentController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post(':id/provision-email')
 	@HttpCode(HttpStatus.OK)
+	// Створює акаунти Google Workspace — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public async provisionEmail(
 		@Param('id') id: string
 	): Promise<ProvisionResult> {
@@ -150,6 +157,8 @@ export class StudentController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post('provision-all-emails')
 	@HttpCode(HttpStatus.OK)
+	// Створює акаунти Google Workspace — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public async provisionAllEmails(
 		@Body() dto: BulkProvisionEmailsDto
 	): Promise<BulkProvisionResult> {

@@ -131,6 +131,22 @@ describe('Контроль доступу маршрутів (статичний
 		expect(unenforced).toEqual([])
 	})
 
+	// Ключ, що змінює пароль, 2FA чи акаунти або випускає ключі, — це вже не
+	// обмежений ключ. Ці контролери мають лишатися без @ApiKeyAccess.
+	it.each([
+		'admin/admin.controller.ts',
+		'auth/auth.controller.ts',
+		'auth/api-tokens/api-tokens.controller.ts',
+		'auth/two-factor-auth/two-factor.controller.ts',
+		'edbo/entrance/entrance.controller.ts',
+		'edbo/sync/edbo-sync.controller.ts',
+		'setup/setup.controller.ts'
+	])('%s закритий для персональних API-ключів', file => {
+		expect(readFileSync(join(SRC_DIR, file), 'utf8')).not.toContain(
+			'@ApiKeyAccess'
+		)
+	})
+
 	it.each([
 		['Patch', '/groups/:id/curator'],
 		['Post', '/staff/:teacherId/qualification-upgrades'],

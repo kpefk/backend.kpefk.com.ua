@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -40,6 +41,7 @@ const ISSUE_ROLES = [
 @ApiTags('Академічні довідки')
 @ApiBearerAuth('access-token')
 @Controller('academic-certificates')
+@ApiKeyAccess('academic-certificates')
 export class AcademicCertificatesController {
 	public constructor(private readonly service: AcademicCertificatesService) {}
 

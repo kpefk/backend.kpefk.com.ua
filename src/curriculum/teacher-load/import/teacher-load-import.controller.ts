@@ -23,6 +23,7 @@ import {
 import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
@@ -40,6 +41,7 @@ const MANAGER_ROLES = [
 @ApiBearerAuth('access-token')
 @Controller('teacher-load/import')
 @Authorization(...MANAGER_ROLES)
+@ApiKeyAccess('teacher-load')
 export class TeacherLoadImportController {
 	public constructor(private readonly service: TeacherLoadImportService) {}
 

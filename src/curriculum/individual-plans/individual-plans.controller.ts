@@ -21,6 +21,7 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { CreateIndividualPlanDto } from './dto/create-individual-plan.dto'
@@ -32,6 +33,7 @@ import { IndividualPlansService } from './individual-plans.service'
 @ApiBearerAuth('access-token')
 @Controller('individual-plans')
 @Authorization()
+@ApiKeyAccess('individual-plans')
 export class IndividualPlansController {
 	public constructor(private readonly service: IndividualPlansService) {}
 

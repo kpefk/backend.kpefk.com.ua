@@ -19,6 +19,10 @@ import {
 	ApiTags
 } from '@nestjs/swagger'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -43,6 +47,7 @@ import { NotificationsService } from './notifications.service'
 @ApiBearerAuth('access-token')
 @Controller('notifications')
 @Authorization()
+@ApiKeyAccess('notifications')
 export class NotificationsController {
 	public constructor(private readonly notifications: NotificationsService) {}
 
@@ -53,6 +58,8 @@ export class NotificationsController {
 	})
 	@ApiResponse({ status: 201, type: DeviceDto })
 	@Post('devices')
+	// Пристрої реєструє лише мобільний застосунок: інакше ключ міг би перенаправити push-и.
+	@ApiKeyDenied()
 	public registerDevice(
 		@Authorized('id') userId: string,
 		@Body() dto: RegisterDeviceDto
@@ -65,6 +72,8 @@ export class NotificationsController {
 	@ApiResponse({ status: 204 })
 	@Delete('devices/:token')
 	@HttpCode(HttpStatus.NO_CONTENT)
+	// Пристрої реєструє лише мобільний застосунок: інакше ключ міг би перенаправити push-и.
+	@ApiKeyDenied()
 	public async removeDevice(
 		@Authorized('id') userId: string,
 		@Param('token') token: string

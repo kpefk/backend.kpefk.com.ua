@@ -21,6 +21,7 @@ import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { Public } from '@/auth/decorators/public.decorator'
@@ -62,6 +63,7 @@ export class UserController {
 	@Authorization()
 	@HttpCode(HttpStatus.OK)
 	@Get('profile')
+	@ApiKeyAccess('profile')
 	public async findProfile(
 		@Authorized('id') userId: string
 	): Promise<UserEntity> {

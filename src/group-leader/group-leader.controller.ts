@@ -15,6 +15,8 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 import type { Request, Response } from 'express'
 
+import { NON_STUDENT_ROLES } from '@/auth/api-tokens/api-key-scopes'
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { AttendancePeriodQueryDto } from './dto/attendance-period-query.dto'
@@ -27,6 +29,7 @@ import { GroupLeaderGuard } from './guards/group-leader.guard'
 @ApiBearerAuth('access-token')
 @Controller()
 @Authorization()
+@ApiKeyAccess('my-group', NON_STUDENT_ROLES)
 export class GroupLeaderController {
 	public constructor(
 		private readonly service: GroupLeaderService,
@@ -173,6 +176,7 @@ export class GroupLeaderController {
 	)
 	@Get('students/:studentId/parent-info')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyAccess('students')
 	public getParentInfoAdmin(
 		@Param('studentId') studentId: string,
 		@Req() req: Request & { user: { id: string; role: UserRole } }
@@ -195,6 +199,7 @@ export class GroupLeaderController {
 	)
 	@Put('students/:studentId/parent-info')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyAccess('students')
 	public upsertParentInfoAdmin(
 		@Param('studentId') studentId: string,
 		@Body() dto: UpdateParentInfoDto,

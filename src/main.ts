@@ -15,6 +15,7 @@ import helmet from 'helmet'
 import { createClient } from 'redis'
 
 import { AppModule } from './app.module'
+import { ApiKeyCatalogService } from './auth/api-tokens/api-key-catalog.service'
 import { APP_ENV, APP_POLICY } from './config/environment'
 import { AllExceptionsFilter } from './libs/common/filters/all-exceptions.filter'
 import { DecimalSerializerInterceptor } from './libs/common/interceptors/decimal-serializer.interceptor'
@@ -150,27 +151,31 @@ async function bootstrap() {
 	// не встигає дренувати активні запити при рестарті/деплої.
 	app.enableShutdownHooks()
 
-	// Swagger documentation — відкрита в development і test (staging), закрита
-	// в production, щоб не світити повну поверхню API.
+	const swaggerConfig = new DocumentBuilder()
+		.setTitle('MyKPEFK Backend')
+		.setDescription('API documentation for MyKPEFK system')
+		.setVersion('1.0')
+		.addServer(configService.getOrThrow<string>('APPLICATION_URL'))
+		.addBearerAuth(
+			{
+				type: 'http',
+				scheme: 'bearer',
+				name: 'Authorization',
+				in: 'header'
+			},
+			'access-token'
+		)
+		.build()
+
+	const document = SwaggerModule.createDocument(app, swaggerConfig)
+
+	// Опис потрібен у всіх тірах: з нього кабінет показує власнику API-ключа
+	// маршрути, доступні саме його ролі (GET /auth/api-tokens/scopes, /openapi).
+	app.get(ApiKeyCatalogService, { strict: false }).setDocument(document)
+
+	// Повна Swagger documentation — відкрита в development і test (staging),
+	// закрита в production, щоб не світити повну поверхню API.
 	if (APP_POLICY.exposeSwagger) {
-		const swaggerConfig = new DocumentBuilder()
-			.setTitle('MyKPEFK Backend')
-			.setDescription('API documentation for MyKPEFK system')
-			.setVersion('1.0')
-			.addBearerAuth(
-				{
-					type: 'http',
-					scheme: 'bearer',
-					bearerFormat: 'JWT',
-					name: 'Authorization',
-					in: 'header'
-				},
-				'access-token'
-			)
-			.build()
-
-		const document = SwaggerModule.createDocument(app, swaggerConfig)
-
 		SwaggerModule.setup('docs', app, document, {
 			swaggerOptions: {
 				persistAuthorization: true

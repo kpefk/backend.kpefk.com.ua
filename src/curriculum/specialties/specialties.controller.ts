@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { CreateSpecialtyDto } from './dto/create-specialty.dto'
@@ -27,6 +28,7 @@ import { SpecialtiesService } from './specialties.service'
 @ApiBearerAuth('access-token')
 @Controller('specialties')
 @Authorization()
+@ApiKeyAccess('curriculum')
 export class SpecialtiesController {
 	public constructor(
 		private readonly specialtiesService: SpecialtiesService

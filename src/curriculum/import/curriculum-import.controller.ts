@@ -21,6 +21,7 @@ import {
 import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { UPLOAD_LIMITS } from '@/libs/common/upload-limits'
 
@@ -37,6 +38,7 @@ const IMPORT_ROLES = [
 @ApiBearerAuth('access-token')
 @Controller('curricula/import')
 @Authorization(...IMPORT_ROLES)
+@ApiKeyAccess('curriculum')
 export class CurriculumImportController {
 	public constructor(private readonly service: CurriculumImportService) {}
 

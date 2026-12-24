@@ -5,6 +5,7 @@ import {
 	Get,
 	HttpCode,
 	HttpStatus,
+	NotFoundException,
 	Param,
 	ParseUUIDPipe,
 	Post,
@@ -15,7 +16,8 @@ import {
 	ApiOperation,
 	ApiParam,
 	ApiResponse,
-	ApiTags
+	ApiTags,
+	type OpenAPIObject
 } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
@@ -25,21 +27,31 @@ import { Authorization } from '../decorators/auth.decorator'
 import { Authorized } from '../decorators/authorized.decorator'
 import { Public } from '../decorators/public.decorator'
 
-import { ApiTokensService, type ApiTokenSummary } from './api-tokens.service'
+import {
+	ApiKeyCatalogService,
+	type ApiKeyScopeInfo
+} from './api-key-catalog.service'
+import {
+	ApiTokensService,
+	type ApiTokenSummary,
+	type CreatedApiKey
+} from './api-tokens.service'
 import {
 	DeviceAuthorizationService,
 	type DeviceCodeResponse,
 	type DeviceRequestInfo,
 	type DeviceTokenResponse
 } from './device-authorization.service'
+import { CreateApiKeyDto } from './dto/create-api-key.dto'
 import {
 	DeviceCodeRequestDto,
 	DeviceTokenRequestDto
 } from './dto/device-authorization.dto'
 
 /**
- * Ролі, яким дозволено підключати застосунки. Студентам MCP-інструменти
- * не потрібні, а кожен зайвий власник токена — зайва ціль для фішингу кодом.
+ * Ролі, яким дозволено підключати застосунки. Такий токен діє з усіма правами
+ * ролі, а кожен зайвий його власник — зайва ціль для фішингу кодом. Студентам
+ * для власних програм призначені API-ключі з вибраними правами (нижче).
  */
 const APP_ACCESS_ROLES: UserRole[] = [
 	UserRole.TEACHER,
@@ -142,15 +154,60 @@ export class DeviceAuthorizationController {
 @Controller('auth/api-tokens')
 @Authorization()
 export class ApiTokensController {
-	public constructor(private readonly tokens: ApiTokensService) {}
+	public constructor(
+		private readonly tokens: ApiTokensService,
+		private readonly catalog: ApiKeyCatalogService,
+		private readonly devices: DeviceAuthorizationService
+	) {}
 
-	@ApiOperation({ summary: 'Чинні токени застосунків поточного користувача' })
+	@ApiOperation({
+		summary: 'Права, які можна дати API-ключу, і маршрути за ними',
+		description: 'Лише те, що доступне ролі поточного користувача.'
+	})
+	@Get('scopes')
+	public scopes(@Authorized('role') role: UserRole): ApiKeyScopeInfo[] {
+		return this.catalog.scopesForRole(role)
+	}
+
+	@ApiOperation({
+		summary: 'OpenAPI-опис маршрутів, доступних API-ключам вашої ролі'
+	})
+	@Get('openapi')
+	public openApi(@Authorized('role') role: UserRole): OpenAPIObject {
+		const document = this.catalog.openApiForRole(role)
+		if (!document) throw new NotFoundException('Опис API недоступний.')
+		return document
+	}
+
+	@ApiOperation({ summary: 'Створити персональний API-ключ' })
+	@ApiResponse({ status: 201, description: 'Ключ (показується один раз)' })
+	@ApiResponse({
+		status: 400,
+		description: 'Право недоступне ролі або ліміт'
+	})
+	@ApiResponse({ status: 403, description: 'Запит не з браузерної сесії' })
+	@Throttle({ default: { limit: 10, ttl: 60000 } })
+	@Post()
+	public create(
+		@Req() req: Request,
+		@Body() dto: CreateApiKeyDto,
+		@Authorized('id') userId: string,
+		@Authorized('role') role: UserRole
+	): Promise<CreatedApiKey> {
+		// Токен не може випускати нові ключі: інакше вкрадений жив би вічно.
+		this.devices.assertBrowserSession(req.session.userId)
+		return this.tokens.createKey(userId, role, dto)
+	}
+
+	@ApiOperation({
+		summary: 'Чинні API-ключі й токени застосунків користувача'
+	})
 	@Get()
 	public list(@Authorized('id') userId: string): Promise<ApiTokenSummary[]> {
 		return this.tokens.listActive(userId)
 	}
 
-	@ApiOperation({ summary: 'Відкликати токен застосунку' })
+	@ApiOperation({ summary: 'Відкликати API-ключ або токен застосунку' })
 	@ApiParam({ name: 'id', description: 'UUID токена' })
 	@ApiResponse({ status: 204, description: 'Відкликано' })
 	@ApiResponse({ status: 404, description: 'Токен не знайдено' })

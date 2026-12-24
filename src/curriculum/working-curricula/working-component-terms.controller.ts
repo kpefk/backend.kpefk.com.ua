@@ -16,6 +16,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { UpdateWorkingComponentTermDto } from './dto/update-working-component-term.dto'
@@ -33,6 +34,7 @@ const WRITE_ROLES = [
 @ApiBearerAuth('access-token')
 @Controller('working-component-terms')
 @Authorization()
+@ApiKeyAccess('curriculum')
 export class WorkingComponentTermsController {
 	public constructor(
 		private readonly workingCurriculaService: WorkingCurriculaService

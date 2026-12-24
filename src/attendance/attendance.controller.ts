@@ -23,6 +23,7 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -64,6 +65,7 @@ const DOCX_MIME =
 @ApiBearerAuth('access-token')
 @Controller('attendance')
 @Authorization(...ATTENDANCE_ROLES)
+@ApiKeyAccess('attendance')
 export class AttendanceController {
 	public constructor(
 		private readonly attendanceService: AttendanceService,

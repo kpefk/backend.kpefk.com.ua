@@ -16,6 +16,8 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { NON_STUDENT_ROLES } from '@/auth/api-tokens/api-key-scopes'
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { AssignCuratorDto } from './dto/assign-curator.dto'
@@ -25,6 +27,7 @@ import { GroupsService } from './groups.service'
 @ApiBearerAuth('access-token')
 @Controller('groups')
 @Authorization()
+@ApiKeyAccess('groups')
 export class GroupsController {
 	public constructor(private readonly groupsService: GroupsService) {}
 
@@ -44,6 +47,8 @@ export class GroupsController {
 	@ApiResponse({ status: 404, description: 'Групу не знайдено' })
 	@Get(':id')
 	@HttpCode(HttpStatus.OK)
+	// Відповідь містить ПІБ усіх студентів групи — ключам студентів не віддаємо.
+	@ApiKeyAccess('groups', NON_STUDENT_ROLES)
 	public findById(@Param('id') id: string) {
 		return this.groupsService.findById(id)
 	}

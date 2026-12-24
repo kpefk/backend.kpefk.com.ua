@@ -18,6 +18,7 @@ import {
 } from '@nestjs/swagger'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -32,6 +33,7 @@ const XLSX_MIME =
 @ApiBearerAuth('access-token')
 @Controller('rating')
 @Authorization(...RATING_MANAGE_ROLES)
+@ApiKeyAccess('rating')
 export class RatingController {
 	public constructor(private readonly service: RatingService) {}
 

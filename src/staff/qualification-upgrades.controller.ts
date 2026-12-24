@@ -12,6 +12,10 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import {
@@ -25,6 +29,7 @@ import { QualificationUpgradesService } from './qualification-upgrades.service'
 @ApiBearerAuth('access-token')
 @Controller('staff/:teacherId/qualification-upgrades')
 @Authorization()
+@ApiKeyAccess('staff')
 export class QualificationUpgradesController {
 	public constructor(
 		private readonly service: QualificationUpgradesService,
@@ -79,6 +84,8 @@ export class QualificationUpgradesController {
 	@Authorization(UserRole.ADMINISTRATOR)
 	@Post(':id/edbo')
 	@HttpCode(HttpStatus.OK)
+	// Запис у ЄДЕБО — лише вручну з кабінету.
+	@ApiKeyDenied()
 	public pushToEdbo(
 		@Param('teacherId') teacherId: string,
 		@Param('id') id: string

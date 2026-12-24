@@ -22,6 +22,7 @@ import {
 import { GradeSheetKind, UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -48,6 +49,7 @@ const DOCX_MIME =
 @ApiBearerAuth('access-token')
 @Controller('grades')
 @Authorization(...GRADES_ROLES)
+@ApiKeyAccess('grades')
 export class GradesController {
 	public constructor(
 		private readonly gradesService: GradesService,

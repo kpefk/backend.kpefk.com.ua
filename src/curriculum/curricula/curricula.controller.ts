@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { CurriculaService } from './curricula.service'
@@ -30,6 +31,7 @@ import { UpdateCurriculumDto } from './dto/update-curriculum.dto'
 @ApiBearerAuth('access-token')
 @Controller('curricula')
 @Authorization()
+@ApiKeyAccess('curriculum')
 export class CurriculaController {
 	public constructor(private readonly curriculaService: CurriculaService) {}
 

@@ -17,9 +17,10 @@ import {
 	ApiQuery,
 	ApiTags
 } from '@nestjs/swagger'
-import type { User } from '@prisma/client'
+import { type User, UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { AssignInstitutionBlockDto } from './dto/assign-institution-block.dto'
@@ -34,6 +35,7 @@ import { linkedStudentId } from './student-id'
 @ApiBearerAuth('access-token')
 @Controller('electives')
 @Authorization()
+@ApiKeyAccess('electives')
 export class ElectiveSeasonsController {
 	public constructor(private readonly service: ElectiveSeasonsService) {}
 
@@ -215,6 +217,7 @@ export class ElectiveSeasonsController {
 	@ApiQuery({ name: 'academicYear', required: true })
 	@Get('my-blocks')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyAccess('electives', [UserRole.STUDENT])
 	public getMyBlocks(
 		@Req() req: Request & { user: User },
 		@Query('academicYear') academicYear: string

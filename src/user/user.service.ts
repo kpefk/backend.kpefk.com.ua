@@ -79,7 +79,8 @@ export class UserService {
 	 * @throws {NotFoundException} Якщо користувача не знайдено.
 	 */
 	/**
-	 * Користувач за токеном застосунку (`Authorization: Bearer mkp_…`).
+	 * Користувач за токеном застосунку або персональним ключем
+	 * (`Authorization: Bearer mkp_…`) разом із видом і правами токена.
 	 * null — токена немає, його відкликано або строк минув; рішення про 401
 	 * приймає AuthGuard. Тут, а не в окремому сервісі: AuthGuard створюється в
 	 * кожному модулі з @Authorization(), і UserService там уже доступний.
@@ -91,6 +92,8 @@ export class UserService {
 			select: {
 				id: true,
 				userId: true,
+				kind: true,
+				scopes: true,
 				expiresAt: true,
 				revokedAt: true,
 				lastUsedAt: true
@@ -114,7 +117,8 @@ export class UserService {
 				})
 		}
 
-		return this.findById(token.userId).catch(() => null)
+		const user = await this.findById(token.userId).catch(() => null)
+		return user ? { user, kind: token.kind, scopes: token.scopes } : null
 	}
 
 	public async findById(id: string) {

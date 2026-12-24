@@ -1,11 +1,20 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common'
+import {
+	ExecutionContext,
+	ForbiddenException,
+	UnauthorizedException
+} from '@nestjs/common'
 import type { Reflector } from '@nestjs/core'
+import { ApiTokenKind, UserRole } from '@prisma/client'
 
 import type { UserService } from '@/user/user.service'
+
+import type { ApiKeyAccessRule } from '../decorators/api-key-access.decorator'
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
 
 import { AuthGuard } from './auth.guard'
 
 interface FakeRequest {
+	method: string
 	headers: { authorization?: string }
 	session: {
 		userId?: string
@@ -19,8 +28,10 @@ function makeRequest(opts: {
 	user?: unknown
 	destroyError?: Error
 	authorization?: string
+	method?: string
 }): FakeRequest {
 	return {
+		method: opts.method ?? 'GET',
 		headers: { authorization: opts.authorization },
 		session: {
 			userId: opts.userId,
@@ -35,7 +46,10 @@ function makeRequest(opts: {
 function makeGuard(opts: {
 	isPublic?: boolean
 	user?: { id: string; isActive: boolean } | null
-	tokenUser?: { id: string; isActive: boolean } | null
+	tokenUser?: { id: string; isActive: boolean; role?: UserRole } | null
+	kind?: ApiTokenKind
+	scopes?: string[]
+	keyAccess?: ApiKeyAccessRule
 }) {
 	const findById = jest.fn(() =>
 		opts.user
@@ -43,11 +57,21 @@ function makeGuard(opts: {
 			: Promise.reject(new Error('not found'))
 	)
 	const findByApiToken = jest.fn(() =>
-		Promise.resolve(opts.tokenUser ?? null)
+		Promise.resolve(
+			opts.tokenUser
+				? {
+						user: opts.tokenUser,
+						kind: opts.kind ?? ApiTokenKind.APP,
+						scopes: opts.scopes ?? []
+					}
+				: null
+		)
 	)
 	const userService = { findById, findByApiToken } as unknown as UserService
 	const reflector = {
-		getAllAndOverride: jest.fn().mockReturnValue(opts.isPublic ?? false)
+		getAllAndOverride: jest.fn((key: string) =>
+			key === IS_PUBLIC_KEY ? (opts.isPublic ?? false) : opts.keyAccess
+		)
 	} as unknown as Reflector
 	return {
 		guard: new AuthGuard(userService, reflector),
@@ -186,6 +210,65 @@ describe('AuthGuard', () => {
 				true
 			)
 			expect(findByApiToken).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('персональний API-ключ', () => {
+		const student = { id: 'u6', isActive: true, role: UserRole.STUDENT }
+
+		function attempt(opts: {
+			scopes: string[]
+			keyAccess?: ApiKeyAccessRule
+			method?: string
+		}) {
+			const { guard } = makeGuard({
+				tokenUser: student,
+				kind: ApiTokenKind.PERSONAL,
+				scopes: opts.scopes,
+				keyAccess: opts.keyAccess
+			})
+			const request = makeRequest({
+				authorization: 'Bearer mkp_key',
+				method: opts.method
+			})
+			return { request, result: guard.canActivate(makeContext(request)) }
+		}
+
+		it('з потрібним правом — проходить', async () => {
+			const { request, result } = attempt({
+				scopes: ['schedule:read'],
+				keyAccess: { resource: 'schedule' }
+			})
+			await expect(result).resolves.toBe(true)
+			expect(request.user).toBe(student)
+		})
+
+		it.each([
+			['іншого розділу', ['grades:read'], 'GET'],
+			['лише на читання для POST', ['schedule:read'], 'POST'],
+			['лише на зміни для GET', ['schedule:write'], 'GET']
+		])('з правом %s — 403', async (_name, scopes, method) => {
+			const { request, result } = attempt({
+				scopes,
+				method,
+				keyAccess: { resource: 'schedule' }
+			})
+			await expect(result).rejects.toBeInstanceOf(ForbiddenException)
+			expect(request.user).toBeUndefined()
+		})
+
+		it.each<[string, ApiKeyAccessRule | undefined]>([
+			['без @ApiKeyAccess', undefined],
+			['з @ApiKeyDenied', { denied: true }],
+			[
+				'для інших ролей',
+				{ resource: 'schedule', roles: [UserRole.TEACHER] }
+			]
+		])('маршрут %s закритий', async (_name, keyAccess) => {
+			const { result } = attempt({ scopes: ['schedule:read'], keyAccess })
+			await expect(result).rejects.toThrow(
+				'Цей маршрут недоступний за API-ключем.'
+			)
 		})
 	})
 })

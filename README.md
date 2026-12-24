@@ -38,6 +38,7 @@ Every route requires authentication by default; see
 
 - **Authentication** — session-based auth, Google OAuth 2.0 (web redirect flow and native mobile ID-token sign-in), two-factor authentication (2FA: TOTP + email, also enforced after Google sign-in), password recovery; deactivated accounts are rejected by `AuthGuard` on every request
 - **App access tokens** — MCP servers and scripts sign in without copying a cookie: device authorization (RFC 8628) — the app gets a code, the user approves it on `my.kpefk.com.ua/device`, the app receives a 30-day `mkp_…` token (`Authorization: Bearer`); tokens are listed and revoked in the cabinet
+- **Personal API keys** — every user, students included, can create up to 10 keys on `my.kpefk.com.ua/api-keys` for their own bots and coursework: the user picks scopes (`schedule:read`, `grades:read`, …) out of those available to their role and a lifetime of 30–365 days; see [Personal API keys](#personal-api-keys)
 - **Bot protection** — reCAPTCHA v3 on the web forms; Firebase App Check token as the mobile-app alternative
 - **First-run setup** — the first administrator is created from the client via `/setup`, see [First run](#first-run-initial-setup)
 - **Role-based access control** — seven roles from `STUDENT` to `ADMINISTRATOR`; routes are closed by default
@@ -134,7 +135,7 @@ Every route requires authentication by default; see
 ```
 src/
 ├── auth/                   # Session auth, Google OAuth (web + mobile), 2FA, password recovery
-│   ├── api-tokens/         # App access tokens (MCP) and device authorization (RFC 8628)
+│   ├── api-tokens/         # Personal API keys, app access tokens (MCP), device authorization (RFC 8628)
 │   ├── app-check/          # Firebase App Check verifier (mobile alternative to reCAPTCHA)
 │   ├── guards/             # AuthGuard, RolesGuard, AuthProviderGuard
 │   ├── decorators/         # @Authorization(), @Roles(), @Authorized(), @Public()
@@ -267,6 +268,27 @@ The public allowlist is intentionally small:
 - `GET /admissions/integration/applications` — no session, but guarded by
   `IntegrationKeyGuard` (`VSTUP_INTEGRATION_KEY`); without the key in env the
   route answers 404.
+
+### Personal API keys
+
+A key is an `ApiToken` of kind `PERSONAL` and is sent as `Authorization: Bearer mkp_…`.
+Scopes are `<resource>:read` (GET) and `<resource>:write` (everything else); the
+resource list is `src/auth/api-tokens/api-key-scopes.ts`.
+
+- **Closed by default.** A route accepts personal keys only if its controller or
+  handler carries `@ApiKeyAccess('<resource>')`; `@ApiKeyDenied()` closes a single
+  handler. `AuthGuard` checks the scope, `RolesGuard` still checks the current
+  role, so a role change applies to existing keys at once.
+- **The catalogue is derived, not maintained.** `ApiKeyCatalogService` reads the
+  same route metadata, so `GET /auth/api-tokens/scopes` lists exactly what the
+  caller's role can use, and `GET /auth/api-tokens/openapi` returns an OpenAPI 3
+  document limited to those routes (`/docs` stays closed in production).
+- **Never available to keys:** passwords, email and 2FA, key management, user
+  administration, first-run setup, ЄДЕБО sync and writes, creation of Google
+  Workspace or MyKPEFK accounts, push-device registration.
+- Creating a key requires a browser session and triggers a security notification.
+  Only the SHA-256 of the key is stored.
+- App tokens issued through `/device` (kind `APP`) keep the full rights of the role.
 
 ### Rate limiting
 
@@ -661,7 +683,8 @@ bunx prisma studio
 | 2FA | `/auth/2fa/` | TOTP setup/verify/disable, email 2FA |
 | OAuth | `/auth/oauth/` | Google connect and callback, 2FA completion, mobile ID-token sign-in |
 | Password recovery | `/auth/password-recovery/` | Reset request, new password |
-| App access | `/auth/device/`, `/auth/api-tokens/` | Device authorization for MCP/scripts (code → browser approval → `mkp_` Bearer token, 30 days); list and revoke own tokens. Approval only from a browser session, staff roles only |
+| App access | `/auth/device/` | Device authorization for MCP/scripts (code → browser approval → `mkp_` Bearer token, 30 days). Approval only from a browser session, staff roles only |
+| API keys | `/auth/api-tokens/` | Personal keys with chosen scopes: `GET scopes`, `GET openapi`, `POST` (browser session only); list and revoke own keys and app tokens |
 | Setup | `/setup/` | First administrator on an empty database (public) |
 | Users | `/users/` | Profile, password and email change |
 | Admin | `/admin/` | User management, dashboard statistics |

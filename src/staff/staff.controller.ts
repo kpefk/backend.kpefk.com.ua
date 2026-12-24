@@ -16,6 +16,7 @@ import {
 } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -34,6 +35,7 @@ import { StaffService, type StaffView } from './staff.service'
 @ApiBearerAuth('access-token')
 @Controller('staff')
 @Authorization()
+@ApiKeyAccess('staff')
 export class StaffController {
 	public constructor(private readonly staffService: StaffService) {}
 

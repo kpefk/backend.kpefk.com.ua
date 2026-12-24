@@ -18,9 +18,13 @@ import {
 	ApiQuery,
 	ApiTags
 } from '@nestjs/swagger'
-import type { User } from '@prisma/client'
+import { type User, UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
+import {
+	ApiKeyAccess,
+	ApiKeyDenied
+} from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 
 import { AdminAssignV2Dto } from './dto/admin-assign-v2.dto'
@@ -43,6 +47,7 @@ import { linkedStudentId } from './student-id'
 @ApiBearerAuth('access-token')
 @Controller('electives')
 @Authorization()
+@ApiKeyAccess('electives')
 export class ElectivesController {
 	public constructor(private readonly service: ElectivesService) {}
 
@@ -210,6 +215,7 @@ export class ElectivesController {
 	@ApiOperation({ summary: 'Обрати ВК (студент, нова архітектура)' })
 	@Post('selections')
 	@HttpCode(HttpStatus.CREATED)
+	@ApiKeyAccess('electives', [UserRole.STUDENT])
 	public studentSelect(
 		@Req() req: Request & { user: User },
 		@Body() dto: StudentSelectDto
@@ -222,6 +228,7 @@ export class ElectivesController {
 	@ApiParam({ name: 'id', description: 'ID StudentElectiveSelection' })
 	@Delete('selections/:id')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyAccess('electives', [UserRole.STUDENT])
 	public studentCancelSelection(
 		@Req() req: Request & { user: User },
 		@Param('id') id: string
@@ -234,6 +241,7 @@ export class ElectivesController {
 	@ApiQuery({ name: 'academicYear', required: false })
 	@Get('my-selections')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyAccess('electives', [UserRole.STUDENT])
 	public getMySelectionsV2(
 		@Req() req: Request & { user: User },
 		@Query('academicYear') academicYear?: string
@@ -424,6 +432,7 @@ export class ElectivesController {
 	@ApiQuery({ name: 'academicYear', required: true })
 	@Get('catalog')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getCatalog(
 		@Query('oppCode') oppCode: string,
 		@Query('academicYear') academicYear: string
@@ -435,6 +444,7 @@ export class ElectivesController {
 	@ApiOperation({ summary: '[deprecated] Обрати ВК (студент)' })
 	@Post('select')
 	@HttpCode(HttpStatus.CREATED)
+	@ApiKeyDenied()
 	public selectElective(
 		@Req() req: Request & { user: User },
 		@Body() dto: SelectElectiveDto
@@ -448,6 +458,7 @@ export class ElectivesController {
 	@ApiParam({ name: 'id', description: 'ID реєстрації' })
 	@Delete('select/:id')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public cancelSelection(
 		@Req() req: Request & { user: User },
 		@Param('id') id: string
@@ -461,6 +472,7 @@ export class ElectivesController {
 	@ApiQuery({ name: 'academicYear', required: false })
 	@Get('my')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getMySelections(
 		@Req() req: Request & { user: User },
 		@Query('academicYear') academicYear?: string
@@ -482,6 +494,7 @@ export class ElectivesController {
 	)
 	@Get('group/:groupId/stats')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getGroupStats(
 		@Param('groupId') groupId: string,
 		@Query('academicYear') academicYear: string
@@ -500,6 +513,7 @@ export class ElectivesController {
 	)
 	@Get('admin/catalog')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getAllCatalog(@Query('academicYear') academicYear?: string) {
 		return this.service.getAllCatalog(academicYear)
 	}
@@ -514,6 +528,7 @@ export class ElectivesController {
 	)
 	@Post('admin/catalog')
 	@HttpCode(HttpStatus.CREATED)
+	@ApiKeyDenied()
 	public createComponent(@Body() dto: CreateElectiveComponentDto) {
 		return this.service.createComponent(dto)
 	}
@@ -529,6 +544,7 @@ export class ElectivesController {
 	)
 	@Patch('admin/catalog/:id')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public updateComponent(
 		@Param('id') id: string,
 		@Body() dto: UpdateElectiveComponentDto
@@ -547,6 +563,7 @@ export class ElectivesController {
 	)
 	@Delete('admin/catalog/:id')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public deleteComponent(@Param('id') id: string) {
 		return this.service.deleteComponent(id)
 	}
@@ -556,6 +573,7 @@ export class ElectivesController {
 	@Authorization('DIRECTOR', 'ADMINISTRATOR')
 	@Post('admin/catalog/clone')
 	@HttpCode(HttpStatus.CREATED)
+	@ApiKeyDenied()
 	public cloneCatalog(@Body() dto: CloneElectiveCatalogDto) {
 		return this.service.cloneCatalog(dto)
 	}
@@ -566,6 +584,7 @@ export class ElectivesController {
 	@Authorization('DIRECTOR', 'ADMINISTRATOR')
 	@Patch('admin/catalog/:id/status')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public updateCatalogStatus(
 		@Param('id') id: string,
 		@Body() dto: UpdateCatalogStatusDto
@@ -586,6 +605,7 @@ export class ElectivesController {
 	)
 	@Get('admin/curriculum-terms')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getCurriculumTerms(@Query('oppCode') oppCode?: string) {
 		return this.service.getCurriculumTermsForLinking(oppCode)
 	}
@@ -600,6 +620,7 @@ export class ElectivesController {
 	)
 	@Post('admin/assign')
 	@HttpCode(HttpStatus.CREATED)
+	@ApiKeyDenied()
 	public adminAssign(
 		@Req() req: Request & { user: User },
 		@Body() dto: AdminAssignDto
@@ -614,6 +635,7 @@ export class ElectivesController {
 	@Authorization('DIRECTOR', 'ADMINISTRATOR')
 	@Post('admin/confirm-all')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public confirmAll(
 		@Req() req: Request & { user: User },
 		@Query('academicYear') academicYear: string
@@ -635,6 +657,7 @@ export class ElectivesController {
 	)
 	@Get('admin/enrollment-list')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getEnrollmentList(
 		@Query('groupId') groupId: string,
 		@Query('electiveId') electiveId: string,
@@ -660,6 +683,7 @@ export class ElectivesController {
 	)
 	@Get('admin/unselected')
 	@HttpCode(HttpStatus.OK)
+	@ApiKeyDenied()
 	public getUnselected(
 		@Query('groupId') groupId: string,
 		@Query('semester') semester: string,

@@ -238,6 +238,7 @@ export type SecurityEventKind =
 	| 'TWO_FACTOR_DISABLED'
 	| 'TWO_FACTOR_RESET'
 	| 'APP_ACCESS_GRANTED'
+	| 'API_KEY_CREATED'
 
 export function securityText(kind: SecurityEventKind): NotificationText {
 	const hint = 'Якщо це були не ви — негайно змініть пароль.'
@@ -259,6 +260,11 @@ export function securityText(kind: SecurityEventKind): NotificationText {
 			return {
 				title: 'Застосунок отримав доступ до акаунта',
 				body: `Ви дозволили застосунку діяти від вашого імені. Відкликати доступ можна в налаштуваннях безпеки. ${hint}`
+			}
+		case 'API_KEY_CREATED':
+			return {
+				title: 'Створено API-ключ',
+				body: `До вашого акаунта додано новий API-ключ. Якщо це були не ви — відкличте його на сторінці «API-ключі» і змініть пароль.`
 			}
 		case 'TWO_FACTOR_RESET':
 			return {

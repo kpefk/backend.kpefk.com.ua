@@ -13,6 +13,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -30,6 +31,7 @@ import { SurveysService } from './surveys.service'
 @ApiBearerAuth('access-token')
 @Controller('surveys')
 @Authorization(...SURVEY_MANAGE_ROLES)
+@ApiKeyAccess('surveys')
 export class SurveysController {
 	public constructor(private readonly service: SurveysService) {}
 

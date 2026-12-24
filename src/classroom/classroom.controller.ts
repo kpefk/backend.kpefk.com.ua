@@ -27,6 +27,7 @@ import { Throttle } from '@nestjs/throttler'
 import { UserRole } from '@prisma/client'
 import { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 import { Public } from '@/auth/decorators/public.decorator'
@@ -44,6 +45,7 @@ import { UpdateClassroomDto } from './dto/update-classroom.dto'
 @ApiTags('Навчальні кабінети')
 @ApiBearerAuth('access-token')
 @Controller('classrooms')
+@ApiKeyAccess('classrooms')
 export class ClassroomController {
 	/**
 	 * Constructor of the classroom controller.

@@ -12,6 +12,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -26,6 +27,7 @@ import {
 @ApiBearerAuth('access-token')
 @Controller('credit-recognitions')
 @Authorization(...RECOGNITION_MANAGE_ROLES)
+@ApiKeyAccess('credit-recognition')
 export class CreditRecognitionController {
 	public constructor(private readonly service: CreditRecognitionService) {}
 

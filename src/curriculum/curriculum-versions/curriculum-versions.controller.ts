@@ -20,6 +20,7 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Request } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -49,6 +50,7 @@ const WRITE_ROLES = [
 @ApiBearerAuth('access-token')
 @Controller()
 @Authorization()
+@ApiKeyAccess('curriculum')
 export class CurriculumVersionsController {
 	public constructor(
 		private readonly versionsService: CurriculumVersionsService

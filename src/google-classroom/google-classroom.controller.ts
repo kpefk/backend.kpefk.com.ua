@@ -13,6 +13,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { UserRole } from '@prisma/client'
 
 import { ATTENDANCE_ROLES } from '@/attendance/attendance.constants'
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -39,6 +40,7 @@ import { GoogleClassroomService } from './google-classroom.service'
 @ApiBearerAuth('access-token')
 @Controller('google-classroom')
 @Authorization(...ATTENDANCE_ROLES)
+@ApiKeyAccess('google-classroom')
 export class GoogleClassroomController {
 	public constructor(
 		private readonly service: GoogleClassroomService,

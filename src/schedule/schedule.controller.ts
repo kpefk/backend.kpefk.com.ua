@@ -22,6 +22,7 @@ import {
 import { UserRole } from '@prisma/client'
 import type { Response } from 'express'
 
+import { ApiKeyAccess } from '@/auth/decorators/api-key-access.decorator'
 import { Authorization } from '@/auth/decorators/auth.decorator'
 import { Authorized } from '@/auth/decorators/authorized.decorator'
 
@@ -80,6 +81,7 @@ const DISPATCHER_ROLES = [
 // (студенти бачать свою групу, можуть переглядати інші). Генерація та
 // редагування звужені до DISPATCHER_ROLES на рівні окремих методів.
 @Authorization()
+@ApiKeyAccess('schedule')
 export class ScheduleController {
 	public constructor(
 		private readonly scheduleService: ScheduleService,
