@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { DiplomaContextService } from './diploma-context.service'
+import type { DiplomaIdentity } from './diploma-student-match'
 import {
 	looksLikeXml,
 	type ParsedDiplomaOrder,
@@ -10,15 +12,34 @@ import {
 } from './diploma-xml.parser'
 import { ImportCommitDto } from './dto/diploma.dto'
 
+/** Ідентичність запису файлу; ключ — його номер, бо диплома ще немає. */
+function identities(orders: readonly ParsedDiplomaOrder[]): DiplomaIdentity[] {
+	return orders.map((o, i) => ({
+		id: String(i),
+		edeboPersonCode: o.edeboPersonCode,
+		personEducationId: o.personEducationId,
+		lastNameUk: o.lastNameUk,
+		firstNameUk: o.firstNameUk,
+		birthday: o.birthday
+	}))
+}
+
 @Injectable()
 export class DiplomaImportService {
 	private readonly logger = new Logger(DiplomaImportService.name)
 
-	public constructor(private readonly prisma: PrismaService) {}
+	public constructor(
+		private readonly prisma: PrismaService,
+		private readonly contexts: DiplomaContextService
+	) {}
 
-	/** Парсинг XML без запису — для попереднього перегляду. */
-	public preview(file: Express.Multer.File) {
+	/**
+	 * Парсинг XML без запису — для попереднього перегляду: що у файлі й кого з
+	 * випускників знайдено серед здобувачів.
+	 */
+	public async preview(file: Express.Multer.File) {
 		const orders = this.parse(file)
+		const students = await this.contexts.matchStudents(identities(orders))
 		// Групуємо за назвою спеціальності (XML ЄДЕБО не містить коду).
 		const bySpecialty = new Map<
 			string,
@@ -40,14 +61,16 @@ export class DiplomaImportService {
 			specialties: [...bySpecialty.values()].sort((a, b) =>
 				a.code.localeCompare(b.code)
 			),
-			items: orders.map(o => ({
+			items: orders.map((o, i) => ({
 				lastNameUk: o.lastNameUk,
 				firstNameUk: o.firstNameUk,
 				documentSeries: o.documentSeries,
 				documentNumber: o.documentNumber,
 				specialtyCode: o.specialtyCode,
 				specialityName: o.specialityName,
-				studyGroupName: o.studyGroupName
+				studyGroupName: o.studyGroupName,
+				/** null — у системі такого здобувача немає. */
+				studentMatch: students.get(String(i))?.matchedBy ?? null
 			}))
 		}
 	}
@@ -95,26 +118,7 @@ export class DiplomaImportService {
 			return matches.length === 1 ? matches[0].id : null
 		}
 
-		// Період навчання (§7.1) — зі Student.educationDateBegin/End, матч за GUID особи.
-		const students = await this.prisma.student.findMany({
-			select: {
-				personCodeU: true,
-				educationId: true,
-				personId: true,
-				educationDateBegin: true,
-				educationDateEnd: true
-			}
-		})
-		const studentByCode = new Map(students.map(s => [s.personCodeU, s]))
-		const studentByEduId = new Map(students.map(s => [s.educationId, s]))
-		const matchStudent = (o: ParsedDiplomaOrder) =>
-			(o.edeboPersonCode
-				? studentByCode.get(o.edeboPersonCode)
-				: undefined) ??
-			(o.personEducationId != null
-				? studentByEduId.get(o.personEducationId)
-				: undefined) ??
-			null
+		const students = await this.contexts.matchStudents(identities(orders))
 
 		const batch = await this.prisma.diplomaBatch.create({
 			data: {
@@ -141,9 +145,9 @@ export class DiplomaImportService {
 			return snapshot
 		}
 
-		for (const o of orders) {
+		for (const [i, o] of orders.entries()) {
 			const templateId = resolveTemplate(o)
-			const student = matchStudent(o)
+			const student = students.get(String(i))
 			const data: Prisma.DiplomaUncheckedCreateInput = {
 				...this.mapOrder(o),
 				batchId: batch.id,

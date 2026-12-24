@@ -100,16 +100,20 @@ describe('DiplomaAutofillService.autofillBatch', () => {
 			matchStudents: jest
 				.fn()
 				.mockResolvedValue(new Map([['d1', student]]))
-		} as unknown as DiplomaContextService
+		}
 		const sync = {
 			syncStudyPrograms: jest.fn().mockRejectedValue(new Error('offline'))
 		}
+		const diplomaEdbo = {
+			fillFromCards: jest.fn().mockResolvedValue({ filled: 1, failed: 0 })
+		}
 		const service = new DiplomaAutofillService(
 			prisma as never,
-			contexts,
-			sync as never
+			contexts as unknown as DiplomaContextService,
+			sync as never,
+			diplomaEdbo as never
 		)
-		return { prisma, service }
+		return { prisma, service, contexts, diplomaEdbo }
 	}
 
 	it('порожньому диплому створює компоненти з плану, оцінки й відзнаку', async () => {
@@ -172,5 +176,16 @@ describe('DiplomaAutofillService.autofillBatch', () => {
 			skippedReady: 1
 		})
 		expect(prisma.$transaction).not.toHaveBeenCalled()
+	})
+
+	it('кого немає серед здобувачів — заповнює з картки ЄДЕБО', async () => {
+		const { service, contexts, diplomaEdbo } = setup({})
+		contexts.matchStudents.mockResolvedValue(new Map())
+		expect(await service.autofillBatch('b1')).toMatchObject({
+			updated: 0,
+			notInSystem: 1,
+			cardsFilled: 1
+		})
+		expect(diplomaEdbo.fillFromCards).toHaveBeenCalledWith(['d1'])
 	})
 })

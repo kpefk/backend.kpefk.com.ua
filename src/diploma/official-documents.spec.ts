@@ -320,6 +320,17 @@ describe('DiplomaReadinessService.issuesOf', () => {
 		expect(service.issuesOf(d, ctx, ukrainianOnly)).toEqual([])
 	})
 
+	it('називає випускника, якого немає серед здобувачів', () => {
+		const unknown = { ...context, studentFound: false }
+		const ungraded = { components: [component(1, { grade: null })] }
+		expect(codes(row(ungraded), unknown)).toContain('studentNotFound')
+		// Відомість уже внесено або диплом додано вручну — нагадувати нема чого.
+		expect(codes(row(), unknown)).not.toContain('studentNotFound')
+		expect(
+			codes(row({ ...ungraded, isManual: true }), unknown)
+		).not.toContain('studentNotFound')
+	})
+
 	it('попереджає, коли акредитація спливає до дати видачі', () => {
 		expect(
 			codes(row(), {

@@ -147,6 +147,21 @@ export class DiplomaReadinessService {
 			hint: ctx.studentFound ? f.hint : (OWN_HINTS[f.key] ?? OWN_DATA)
 		}))
 
+		// Доданого вручну й так вносять без картки; після відомості нагадувати
+		// нема про що.
+		if (
+			!ctx.studentFound &&
+			!d.isManual &&
+			(d.components.length === 0 ||
+				d.components.some(c => c.grade === null))
+		) {
+			issues.push({
+				code: 'studentNotFound',
+				level: 'check',
+				message: 'Випускника немає серед здобувачів системи',
+				hint: 'Оцінок у системі немає: відкрийте диплом і введіть відомість'
+			})
+		}
 		issues.push(...this.componentIssues(d, ctx))
 		if (uses('addendum', 'nameEn')) {
 			issues.push(...this.untranslatedComponents(d))

@@ -16,6 +16,7 @@ import {
 	type DiplomaStudent,
 	pickAssignment
 } from './diploma-context.service'
+import { DiplomaEdboService } from './diploma-edbo.service'
 import { computeHonors } from './diploma-honors'
 import {
 	deriveComponents,
@@ -29,6 +30,8 @@ const DIPLOMA_SELECT = {
 	id: true,
 	lastNameUk: true,
 	firstNameUk: true,
+	birthday: true,
+	isManual: true,
 	edeboPersonCode: true,
 	personEducationId: true,
 	personId: true,
@@ -45,6 +48,12 @@ export interface AutofillResult {
 	skippedReady: number
 	componentsCreated: number
 	gradesFilled: number
+	/** Випускники, яких немає серед здобувачів: оцінки вносять відомістю. */
+	notInSystem: number
+	/** З них — заповнено дані з картки навчання в ЄДЕБО. */
+	cardsFilled: number
+	/** Картки, які ЄДЕБО не віддав: варто повторити. */
+	cardsFailed: number
 	/** Чи оновлено ОПП з акредитацією з ЄДЕБО перед заповненням. */
 	programsSynced: boolean
 	/** Оцінки, виведені за правилом: варто перевірити перед друком. */
@@ -63,7 +72,8 @@ export class DiplomaAutofillService {
 	public constructor(
 		private readonly prisma: PrismaService,
 		private readonly contexts: DiplomaContextService,
-		private readonly edboSync: EdboSyncService
+		private readonly edboSync: EdboSyncService,
+		private readonly diplomaEdbo: DiplomaEdboService
 	) {}
 
 	public async autofillBatch(batchId: string): Promise<AutofillResult> {
@@ -84,11 +94,24 @@ export class DiplomaAutofillService {
 			skippedReady: all.length - diplomas.length,
 			componentsCreated: 0,
 			gradesFilled: 0,
+			notInSystem: 0,
+			cardsFilled: 0,
+			cardsFailed: 0,
 			programsSynced: await this.syncPrograms(),
 			review: []
 		}
 
 		const students = await this.contexts.matchStudents(diplomas)
+		const missing = diplomas.filter(d => !students.has(d.id))
+		if (missing.length > 0) {
+			// Після ОПП: програму картки шукаємо серед уже оновлених.
+			const cards = await this.diplomaEdbo.fillFromCards(
+				missing.map(d => d.id)
+			)
+			result.notInSystem = missing.length
+			result.cardsFilled = cards.filled
+			result.cardsFailed = cards.failed
+		}
 		const plans = await this.loadPlans(
 			[...students.values()].flatMap(
 				s => pickAssignment(s).assignment?.versionId ?? []

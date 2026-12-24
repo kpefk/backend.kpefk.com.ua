@@ -14,6 +14,14 @@ import {
 	monthsBetween,
 	splitSpeciality
 } from './diploma-context'
+import {
+	birthdayRange,
+	calendarDate,
+	type DiplomaIdentity,
+	matchByCode,
+	matchByName,
+	type StudentMatchKind
+} from './diploma-student-match'
 
 const ASSIGNMENT_SELECT = {
 	id: true,
@@ -36,6 +44,8 @@ const STUDENT_SELECT = {
 	personCodeU: true,
 	educationId: true,
 	personId: true,
+	personFIO: true,
+	birthday: true,
 	educationDateBegin: true,
 	educationDateEnd: true,
 	fullSpecialityName: true,
@@ -69,18 +79,12 @@ const STUDENT_SELECT = {
 export type DiplomaStudent = Prisma.StudentGetPayload<{
 	select: typeof STUDENT_SELECT
 }>
+export type MatchedStudent = DiplomaStudent & { matchedBy: StudentMatchKind }
 export type DiplomaAssignment = Prisma.GroupCurriculumAssignmentGetPayload<{
 	select: typeof ASSIGNMENT_SELECT
 }>
 
 type Program = Prisma.EducationalProgramGetPayload<object>
-
-/** Поля диплома, за якими його зіставляють із карткою здобувача. */
-export interface DiplomaIdentity {
-	id: string
-	edeboPersonCode: string | null
-	personEducationId: number | null
-}
 
 /** Дані з самого диплома — для випускника, якого немає в системі. */
 export interface DiplomaOwnFacts extends DiplomaIdentity {
@@ -125,39 +129,49 @@ export class DiplomaContextService {
 	) {}
 
 	/**
-	 * Картки здобувачів за дипломами (ключ — id диплома). Код картки навчання
-	 * точніший за код особи: особа може мати в закладі кілька карток.
+	 * Картки здобувачів за дипломами (ключ — id диплома): за кодами ЄДЕБО, а
+	 * якщо їх немає серед карток — за однозначним збігом ПІБ і дати народження.
 	 */
 	public async matchStudents(
 		diplomas: readonly DiplomaIdentity[]
-	): Promise<Map<string, DiplomaStudent>> {
-		const educationIds = diplomas.flatMap(d => d.personEducationId ?? [])
-		const personCodes = diplomas.flatMap(d => d.edeboPersonCode ?? [])
-		const students = await this.prisma.student.findMany({
-			where: {
-				OR: [
-					{ educationId: { in: educationIds } },
-					{ personCodeU: { in: personCodes } }
-				]
-			},
-			// Останній запис у Map перемагає → серед кількох карток особи
-			// лишається найновіша.
-			orderBy: { educationId: 'asc' },
-			select: STUDENT_SELECT
+	): Promise<Map<string, MatchedStudent>> {
+		const byCode = await this.findStudents({
+			OR: [
+				{
+					educationId: {
+						in: diplomas.flatMap(d => d.personEducationId ?? [])
+					}
+				},
+				{
+					personCodeU: {
+						in: diplomas.flatMap(d => d.edeboPersonCode ?? []),
+						mode: 'insensitive'
+					}
+				}
+			]
 		})
-		const byEducation = new Map(students.map(s => [s.educationId, s]))
-		const byPerson = new Map(students.map(s => [s.personCodeU, s]))
-
-		const result = new Map<string, DiplomaStudent>()
+		const result = new Map<string, MatchedStudent>()
+		const rest: (DiplomaIdentity & { birthday: Date })[] = []
 		for (const d of diplomas) {
-			const student =
-				(d.personEducationId !== null
-					? byEducation.get(d.personEducationId)
-					: undefined) ??
-				(d.edeboPersonCode !== null
-					? byPerson.get(d.edeboPersonCode)
-					: undefined)
-			if (student) result.set(d.id, student)
+			const student = matchByCode(d, byCode)
+			if (student) result.set(d.id, { ...student, matchedBy: 'CODE' })
+			else if (d.birthday && !d.isManual)
+				rest.push({ ...d, birthday: d.birthday })
+		}
+		if (rest.length === 0) return result
+
+		const byBirthday = await this.findStudents({
+			OR: rest.map(d => ({ birthday: birthdayRange(d.birthday) }))
+		})
+		for (const d of rest) {
+			const { gte, lte } = birthdayRange(d.birthday)
+			const student = matchByName(
+				d,
+				byBirthday.filter(
+					s => s.birthday && s.birthday >= gte && s.birthday <= lte
+				)
+			)
+			if (student) result.set(d.id, { ...student, matchedBy: 'NAME' })
 		}
 		return result
 	}
@@ -188,6 +202,20 @@ export class DiplomaContextService {
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
+
+	private async findStudents(
+		where: Prisma.StudentWhereInput
+	): Promise<DiplomaStudent[]> {
+		const students = await this.prisma.student.findMany({
+			where,
+			select: STUDENT_SELECT
+		})
+		return students.map(s => ({
+			...s,
+			educationDateBegin: calendarDate(s.educationDateBegin),
+			educationDateEnd: calendarDate(s.educationDateEnd)
+		}))
+	}
 
 	/** Здобувача немає серед карток: беремо внесене в сам диплом і його ОПП. */
 	private ownContext(

@@ -9,6 +9,7 @@ describe('DiplomaEdboService.findAccreditation', () => {
 	const service = new DiplomaEdboService(
 		null as never,
 		null as never,
+		null as never,
 		null as never
 	)
 
@@ -130,8 +131,7 @@ describe('DiplomaEdboService.syncEntryDocuments', () => {
 					}
 				]),
 				update
-			},
-			student: { findMany: jest.fn().mockResolvedValue([]) }
+			}
 		}
 		const edbo = {
 			post,
@@ -145,7 +145,8 @@ describe('DiplomaEdboService.syncEntryDocuments', () => {
 		const service = new DiplomaEdboService(
 			prisma as never,
 			edbo as never,
-			null as never
+			null as never,
+			{ matchStudents: jest.fn().mockResolvedValue(new Map()) } as never
 		)
 		return { service, update }
 	}
@@ -166,5 +167,84 @@ describe('DiplomaEdboService.syncEntryDocuments', () => {
 		)
 		await service.syncEntryDocuments('b1')
 		expect(savedDocument(update)).toContain('17.06.2020')
+	})
+})
+
+describe('DiplomaEdboService.fillFromCards', () => {
+	const card = {
+		educationId: 77,
+		personId: 5,
+		personCodeU: 'p',
+		educationDateBegin: '2018-09-01T00:00:00+03:00',
+		educationDateEnd: '2022-06-30T00:00:00+03:00',
+		baseQualificationName: 'Базова загальна середня освіта',
+		universityStudyProgramId: 900,
+		studyProgramName: 'З картки'
+	}
+
+	function setup(post: jest.Mock) {
+		const update = jest.fn()
+		const service = new DiplomaEdboService(
+			{
+				diploma: {
+					findMany: jest.fn().mockResolvedValue([
+						{
+							id: 'd1',
+							personEducationId: 77,
+							personId: null,
+							studyDateBegin: null,
+							studyDateEnd: null,
+							programId: null,
+							admissionBasis: null,
+							studyProgramName: 'З файлу'
+						}
+					]),
+					update
+				},
+				educationalProgram: {
+					findUnique: jest.fn().mockResolvedValue({ id: 'prog' })
+				}
+			} as never,
+			{ post } as never,
+			{ getOrThrow: () => '1' } as never,
+			null as never
+		)
+		return { service, update }
+	}
+
+	it('переносить дані картки, не змінюючи того, що вже є', async () => {
+		const { service, update } = setup(jest.fn().mockResolvedValue([card]))
+		expect(await service.fillFromCards(['d1'])).toEqual({
+			filled: 1,
+			failed: 0
+		})
+		expect(update).toHaveBeenCalledWith({
+			where: { id: 'd1' },
+			data: expect.objectContaining({
+				personId: 5,
+				studyDateBegin: new Date('2018-09-01'),
+				studyDateEnd: new Date('2022-06-30'),
+				programId: 'prog',
+				admissionBasis: 'AFTER_9TH_GRADE',
+				studyProgramName: 'З файлу'
+			}) as unknown
+		})
+	})
+
+	it('не бере чужу картку й переживає недоступність ЄДЕБО', async () => {
+		const other = setup(
+			jest.fn().mockResolvedValue([{ ...card, educationId: 78 }])
+		)
+		expect(await other.service.fillFromCards(['d1'])).toEqual({
+			filled: 0,
+			failed: 0
+		})
+		expect(other.update).not.toHaveBeenCalled()
+
+		const offline = setup(jest.fn().mockRejectedValue(new Error('timeout')))
+		expect(await offline.service.fillFromCards(['d1'])).toEqual({
+			filled: 0,
+			failed: 1
+		})
 	})
 })

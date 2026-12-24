@@ -1,9 +1,13 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
-import { EdboService } from '@/edbo/core/edbo.service'
+import { EdboService, type EdboStudentRecord } from '@/edbo/core/edbo.service'
+import { parseEdboDateOnly } from '@/edbo/sync/study-program-accreditation'
+import { admissionBasisFromEdbo } from '@/libs/common/edbo-admission-basis'
+import { EDBO_HISTORY_FILTER } from '@/libs/common/edbo-education-status'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { DiplomaContextService } from './diploma-context.service'
 import { documentTypeEn } from './diploma-english'
 
 /**
@@ -60,6 +64,9 @@ export interface EdboAccreditationRecord {
 	isBadMark: boolean
 }
 
+/** Освітній ступінь «фаховий молодший бакалавр» у довіднику ЄДЕБО. */
+const PROFESSIONAL_JUNIOR_BACHELOR_GROUP_ID = 9
+
 @Injectable()
 export class DiplomaEdboService {
 	private readonly logger = new Logger(DiplomaEdboService.name)
@@ -67,8 +74,84 @@ export class DiplomaEdboService {
 	public constructor(
 		private readonly prisma: PrismaService,
 		private readonly edbo: EdboService,
-		private readonly configService: ConfigService
+		private readonly configService: ConfigService,
+		private readonly contexts: DiplomaContextService
 	) {}
+
+	/**
+	 * Випускники, яких немає серед здобувачів (закінчили до появи системи): дані
+	 * з картки навчання в ЄДЕБО записуємо в сам диплом. Здобувача не створюємо —
+	 * контингент веде лише sync. Заповнює тільки порожні поля.
+	 *
+	 * Навантаження на ЄДЕБО — 1 запит на диплом, де чогось із цього бракує.
+	 */
+	public async fillFromCards(
+		diplomaIds: readonly string[]
+	): Promise<{ filled: number; failed: number }> {
+		const diplomas = await this.prisma.diploma.findMany({
+			where: {
+				id: { in: [...diplomaIds] },
+				personEducationId: { not: null },
+				OR: [
+					{ personId: null },
+					{ studyDateBegin: null },
+					{ studyDateEnd: null },
+					{ programId: null },
+					{ admissionBasis: null }
+				]
+			}
+		})
+		let filled = 0
+		let failed = 0
+		for (const d of diplomas) {
+			try {
+				const card = await this.fetchCard(d.personEducationId!)
+				if (!card) continue
+				const program = card.universityStudyProgramId
+					? await this.prisma.educationalProgram.findUnique({
+							where: { edeboId: card.universityStudyProgramId },
+							select: { id: true }
+						})
+					: null
+				await this.prisma.diploma.update({
+					where: { id: d.id },
+					data: {
+						personId: d.personId ?? card.personId,
+						edeboPersonCode: d.edeboPersonCode || card.personCodeU,
+						studyDateBegin:
+							d.studyDateBegin ??
+							parseEdboDateOnly(card.educationDateBegin),
+						studyDateEnd:
+							d.studyDateEnd ??
+							parseEdboDateOnly(card.educationDateEnd),
+						programId: d.programId ?? program?.id ?? null,
+						admissionBasis:
+							d.admissionBasis ??
+							admissionBasisFromEdbo(card.baseQualificationName),
+						studyProgramName:
+							d.studyProgramName || card.studyProgramName || null,
+						studyProgramNameEn:
+							d.studyProgramNameEn ||
+							card.studyProgramNameEn ||
+							null,
+						studyGroupName:
+							d.studyGroupName || card.groupName || null,
+						educationFormName:
+							d.educationFormName ||
+							card.educationFormName ||
+							null
+					}
+				})
+				filled++
+			} catch (e) {
+				failed++
+				this.logger.warn(
+					`Не вдалося отримати картку навчання ${d.personEducationId}: ${String(e)}`
+				)
+			}
+		}
+		return { filled, failed }
+	}
 
 	/**
 	 * Для кожного диплома партії з `edeboPersonCode` тягне документи особи з ЄДЕБО,
@@ -80,7 +163,7 @@ export class DiplomaEdboService {
 	public async syncEntryDocuments(
 		batchId: string,
 		onlyMissing = false
-	): Promise<{ updated: number; skipped: number }> {
+	): Promise<{ updated: number; skipped: number; failed: number }> {
 		const batch = await this.prisma.diplomaBatch.findUnique({
 			where: { id: batchId }
 		})
@@ -97,34 +180,23 @@ export class DiplomaEdboService {
 				id: true,
 				edeboPersonCode: true,
 				documentNumber: true,
-				personEducationId: true
+				personEducationId: true,
+				lastNameUk: true,
+				firstNameUk: true,
+				birthday: true,
+				isManual: true
 			}
 		})
 
-		// Період навчання §7.1 — локально зі Student (educationDateBegin/End).
-		const students = await this.prisma.student.findMany({
-			select: {
-				personCodeU: true,
-				educationId: true,
-				personId: true,
-				educationDateBegin: true,
-				educationDateEnd: true
-			}
-		})
-		const studentByCode = new Map(students.map(s => [s.personCodeU, s]))
-		const studentByEduId = new Map(students.map(s => [s.educationId, s]))
+		const students = await this.contexts.matchStudents(diplomas)
 
 		let updated = 0
 		let skipped = 0
+		let failed = 0
 
 		for (const d of diplomas) {
-			const student =
-				(d.edeboPersonCode
-					? studentByCode.get(d.edeboPersonCode)
-					: undefined) ??
-				(d.personEducationId != null
-					? studentByEduId.get(d.personEducationId)
-					: undefined)
+			const student = students.get(d.id)
+			const personCode = d.edeboPersonCode || student?.personCodeU
 
 			const data: {
 				entryDocumentUk?: string
@@ -141,10 +213,10 @@ export class DiplomaEdboService {
 				data.studyDateEnd = student.educationDateEnd
 			}
 
-			if (d.edeboPersonCode) {
+			if (personCode) {
 				try {
 					const docs = (await this.edbo.getPersonDocumentsSync(
-						d.edeboPersonCode
+						personCode
 					)) as unknown as EdboPhysPersonDocument[]
 					const entryDocumentId = await this.fetchEntryDocumentId(
 						d.personEducationId ?? student?.educationId ?? null
@@ -162,8 +234,9 @@ export class DiplomaEdboService {
 						data.entryYearEnd = entry.yearEnd ?? null
 					}
 				} catch (e) {
+					failed++
 					this.logger.warn(
-						`Не вдалося отримати документи для ${d.edeboPersonCode}: ${String(e)}`
+						`Не вдалося отримати документи для ${personCode}: ${String(e)}`
 					)
 				}
 			}
@@ -177,9 +250,9 @@ export class DiplomaEdboService {
 		}
 
 		this.logger.log(
-			`Diploma batch ${batchId}: entry documents synced (updated=${updated}, skipped=${skipped})`
+			`Diploma batch ${batchId}: entry documents synced (updated=${updated}, skipped=${skipped}, failed=${failed})`
 		)
-		return { updated, skipped }
+		return { updated, skipped, failed }
 	}
 
 	// ── Accreditation sync ─────────────────────────────────────────────────────
@@ -353,6 +426,27 @@ export class DiplomaEdboService {
 	}
 
 	// ── Helpers ────────────────────────────────────────────────────────────────
+
+	/** Картка навчання за її кодом, у будь-якому статусі. */
+	private async fetchCard(
+		educationId: number
+	): Promise<EdboStudentRecord | null> {
+		const records = await this.edbo.post<EdboStudentRecord[] | null>(
+			'/api/studentEducations/list',
+			{
+				universityId: Number(
+					this.configService.getOrThrow<string>('EDEBO_CODE')
+				),
+				qualificationGroupId: PROFESSIONAL_JUNIOR_BACHELOR_GROUP_ID,
+				historyFilterId: EDBO_HISTORY_FILTER.ANY,
+				educationId,
+				pageNo: 0,
+				pageSize: 1
+			}
+		)
+		// Звіряємо код: дані чужої картки в дипломі гірші за порожнє поле.
+		return records?.find(r => r.educationId === educationId) ?? null
+	}
 
 	/**
 	 * Документ, указаний у картці здобувача як підстава для вступу. Без нього
