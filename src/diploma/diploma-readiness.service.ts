@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { componentNameEn } from './component-names.en'
 import { type DiplomaContext, EMPTY_CONTEXT } from './diploma-context'
 import { DiplomaContextService } from './diploma-context.service'
 import {
@@ -9,6 +10,9 @@ import {
 	type DiplomaRow
 } from './diploma-generator.service'
 import { REQUIRED_FIELDS } from './diploma-required-fields'
+import type { TemplateFileKind } from './diploma-template.service'
+import { extractDocxText } from './diploma.placeholders'
+import { officialTemplate } from './official/official-template'
 
 export interface ReadinessIssue {
 	/** Стабільний ключ — для групування однакових проблем партії. */
@@ -26,7 +30,19 @@ export interface DiplomaReadiness {
 	issues: ReadinessIssue[]
 }
 
+/** Текст шаблонів, за якими друкуватиметься диплом: з нього видно вжиті теги. */
+export type TemplateTexts = Record<TemplateFileKind, string>
+
 const MAX_NAMES = 5
+
+/** «ОК, ЛК, АК та ще 3» — короткий перелік для підказки. */
+function shortList(names: readonly string[]): string {
+	const rest = names.length - MAX_NAMES
+	return (
+		names.slice(0, MAX_NAMES).join('; ') +
+		(rest > 0 ? ` та ще ${rest}` : '')
+	)
+}
 
 /** Що лишилось незаповненим у дипломах партії — до друку на бланках. */
 @Injectable()
@@ -55,11 +71,22 @@ export class DiplomaReadinessService {
 			}
 		})
 		const contexts = await this.contexts.load(diplomas)
+		const templates = new Map<string | null, TemplateTexts>()
+		for (const d of diplomas) {
+			const id = d.template?.id ?? null
+			if (!templates.has(id)) {
+				templates.set(id, await this.templateTexts(d.template))
+			}
+		}
 		const items = diplomas.map(d => ({
 			diplomaId: d.id,
 			fullName: `${d.lastNameUk} ${d.firstNameUk}`.trim(),
 			groupName: d.studyGroupName,
-			issues: this.issuesOf(d, contexts.get(d.id) ?? EMPTY_CONTEXT)
+			issues: this.issuesOf(
+				d,
+				contexts.get(d.id) ?? EMPTY_CONTEXT,
+				templates.get(d.template?.id ?? null)!
+			)
 		}))
 		return {
 			total: items.length,
@@ -68,11 +95,37 @@ export class DiplomaReadinessService {
 		}
 	}
 
-	/** Публічний для тестів. */
-	public issuesOf(d: DiplomaRow, ctx: DiplomaContext): ReadinessIssue[] {
+	/** Завантажений файл шаблону або, якщо його немає, вбудована форма. */
+	public async templateTexts(
+		template: DiplomaRow['template']
+	): Promise<TemplateTexts> {
+		const text = async (
+			kind: TemplateFileKind,
+			uploaded: Uint8Array | null | undefined
+		): Promise<string> =>
+			extractDocxText(
+				uploaded ? Buffer.from(uploaded) : await officialTemplate(kind)
+			)
+		return {
+			diploma: await text('diploma', template?.diplomaDocx),
+			addendum: await text('addendum', template?.addendumDocx)
+		}
+	}
+
+	/**
+	 * Публічний для тестів. Поля, яких немає в шаблоні, не перевіряються: інакше
+	 * додаток лише українською вимагав би англійських назв.
+	 */
+	public issuesOf(
+		d: DiplomaRow,
+		ctx: DiplomaContext,
+		templates: TemplateTexts
+	): ReadinessIssue[] {
 		const data = this.generator.buildData(d, ctx)
+		const uses = (kind: TemplateFileKind, key: string): boolean =>
+			new RegExp(`\\{[#^]?${key}`).test(templates[kind])
 		const issues: ReadinessIssue[] = REQUIRED_FIELDS.filter(
-			f => !data[f.key]
+			f => !data[f.key] && f.docs.some(kind => uses(kind, f.key))
 		).map(f => ({
 			code: f.key,
 			level: 'missing',
@@ -81,6 +134,12 @@ export class DiplomaReadinessService {
 		}))
 
 		issues.push(...this.componentIssues(d, ctx))
+		if (uses('addendum', 'nameEn')) {
+			issues.push(...this.untranslatedComponents(d))
+		}
+		if (uses('addendum', 'occupations')) {
+			issues.push(...this.occupationIssues(ctx))
+		}
 		issues.push(...this.accreditationIssues(d, ctx))
 
 		if (ctx.curriculumYearMismatch) {
@@ -135,13 +194,11 @@ export class DiplomaReadinessService {
 		const issues: ReadinessIssue[] = []
 		const ungraded = d.components.filter(c => c.grade === null)
 		if (ungraded.length > 0) {
-			const names = ungraded.slice(0, MAX_NAMES).map(c => c.nameUk)
-			const rest = ungraded.length - names.length
 			issues.push({
 				code: 'grades',
 				level: 'missing',
 				message: `Без оцінки: ${ungraded.length} з ${d.components.length}`,
-				hint: names.join('; ') + (rest > 0 ? ` та ще ${rest}` : '')
+				hint: shortList(ungraded.map(c => c.nameUk))
 			})
 		}
 		const total = d.components.reduce((s, c) => s + Number(c.ects ?? 0), 0)
@@ -168,6 +225,46 @@ export class DiplomaReadinessService {
 			})
 		}
 		return issues
+	}
+
+	private untranslatedComponents(d: DiplomaRow): ReadinessIssue[] {
+		const names = d.components
+			.filter(c => !c.nameEn?.trim() && !componentNameEn(c.nameUk))
+			.map(c => c.nameUk)
+		if (names.length === 0) return []
+		return [
+			{
+				code: 'componentNamesEn',
+				level: 'missing',
+				message: `Без англійської назви: ${names.length} з ${d.components.length}`,
+				hint: shortList(names)
+			}
+		]
+	}
+
+	/** П. 5.2 — «за наявності», тож порожній перелік лише варто перевірити. */
+	private occupationIssues(ctx: DiplomaContext): ReadinessIssue[] {
+		const hint =
+			'Перенесіть зі стандарту спеціальності або ОПП у розділ «Освітні програми»'
+		if (!ctx.occupationsUk?.trim()) {
+			return [
+				{
+					code: 'occupationsUk',
+					level: 'check',
+					message: 'Перелік професій випускника (п. 5.2)',
+					hint
+				}
+			]
+		}
+		if (ctx.occupationsEn?.trim()) return []
+		return [
+			{
+				code: 'occupationsEn',
+				level: 'missing',
+				message: 'Перелік професій англійською (п. 5.2)',
+				hint
+			}
+		]
 	}
 
 	private accreditationIssues(

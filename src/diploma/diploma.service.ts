@@ -3,8 +3,13 @@ import { type Prisma } from '@prisma/client'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { componentNameEn } from './component-names.en'
 import { computeHonors } from './diploma-honors'
-import { SetGradesDto, UpdateDiplomaDto } from './dto/diploma.dto'
+import {
+	SetComponentNamesDto,
+	SetGradesDto,
+	UpdateDiplomaDto
+} from './dto/diploma.dto'
 
 type ComponentRow = Prisma.DiplomaComponentGetPayload<object>
 type TemplateComponentRow = Prisma.DiplomaTemplateComponentGetPayload<object>
@@ -217,6 +222,59 @@ export class DiplomaService {
 		})
 		await this.prisma.diploma.deleteMany({ where: { batchId: id } })
 		await this.prisma.diplomaBatch.delete({ where: { id } })
+	}
+
+	// ── Англійські назви компонентів ───────────────────────────────────────────
+
+	/** Різні компоненти партії; без перекладу — першими. */
+	public async componentNames(
+		batchId: string
+	): Promise<{ nameUk: string; nameEn: string | null }[]> {
+		await this.ensureBatch(batchId)
+		const rows = await this.prisma.diplomaComponent.findMany({
+			where: { diploma: { batchId } },
+			orderBy: { orderIndex: 'asc' },
+			select: { nameUk: true, nameEn: true }
+		})
+		const names = new Map<string, string | null>()
+		for (const { nameUk, nameEn } of rows) {
+			if (!names.get(nameUk)) {
+				names.set(nameUk, nameEn?.trim() || componentNameEn(nameUk))
+			}
+		}
+		return [...names]
+			.map(([nameUk, nameEn]) => ({ nameUk, nameEn }))
+			.sort(
+				(a, b) => Number(a.nameEn !== null) - Number(b.nameEn !== null)
+			)
+	}
+
+	/**
+	 * Записує переклади в усі дипломи партії. Наступні партії беруть їх звідси
+	 * під час автозаповнення, тож кожну назву перекладають один раз.
+	 */
+	public async setComponentNames(
+		batchId: string,
+		dto: SetComponentNamesDto
+	): Promise<{ updated: number }> {
+		await this.ensureBatch(batchId)
+		const results = await this.prisma.$transaction(
+			dto.names.map(({ nameUk, nameEn }) =>
+				this.prisma.diplomaComponent.updateMany({
+					where: { nameUk, diploma: { batchId } },
+					data: { nameEn: nameEn.trim() || null }
+				})
+			)
+		)
+		return { updated: results.reduce((sum, r) => sum + r.count, 0) }
+	}
+
+	private async ensureBatch(id: string): Promise<void> {
+		const batch = await this.prisma.diplomaBatch.findUnique({
+			where: { id },
+			select: { id: true }
+		})
+		if (!batch) throw new NotFoundException('Партію не знайдено.')
 	}
 
 	// ── Diplomas list ──────────────────────────────────────────────────────────

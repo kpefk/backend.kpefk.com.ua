@@ -5,17 +5,28 @@ import PizZip from 'pizzip'
 
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { componentCodeEn, componentNameEn } from './component-names.en'
 import {
 	type AccreditationFacts,
 	admissionRequirementsUk,
 	type DiplomaContext,
+	durationUk,
 	EMPTY_CONTEXT,
 	institutionInstrumental,
+	monthsBetween,
 	programLengthUk,
+	specialityGenitive,
 	splitSpeciality
 } from './diploma-context'
 import { DiplomaContextService } from './diploma-context.service'
-import { withBlanks } from './diploma-required-fields'
+import {
+	admissionRequirementsEn,
+	durationEn,
+	educationFormEn,
+	latinize,
+	programLengthEn
+} from './diploma-english'
+import { withBlanks, withLists } from './diploma-required-fields'
 import { GRADE_LABELS } from './diploma.constants'
 import { officialTemplate } from './official/official-template'
 
@@ -117,7 +128,7 @@ export class DiplomaGeneratorService {
 
 	/**
 	 * Файл, завантажений у призначений шаблон, має перевагу; без нього діє
-	 * вбудована форма, затверджена наказом МОН № 466.
+	 * вбудована форма коледжу.
 	 */
 	private async renderDiploma(
 		diploma: DiplomaRow,
@@ -133,7 +144,7 @@ export class DiplomaGeneratorService {
 			linebreaks: true,
 			nullGetter: () => ''
 		})
-		doc.render(uploaded ? data : withBlanks(data, kind))
+		doc.render(withLists(uploaded ? data : withBlanks(data, kind)))
 
 		const buffer = doc.getZip().generate({
 			type: 'nodebuffer',
@@ -201,6 +212,14 @@ export class DiplomaGeneratorService {
 		const universityName =
 			d.universityPrintName?.trim() || ctx.institution?.name || ''
 		const verbs = this.genderedVerbs(d.sexName)
+		const studyPeriod = this.studyPeriod(d, t?.studyPeriod ?? null)
+		const studyMonths =
+			d.studyDateBegin && d.studyDateEnd
+				? monthsBetween(d.studyDateBegin, d.studyDateEnd)
+				: (ctx.curriculum?.studyDurationMonths ?? 0)
+		const accreditedByEn =
+			d.accreditationNameEn?.trim() || accreditation?.institutionEn || ''
+		const admissionBasis = ctx.curriculum?.admissionBasis ?? null
 
 		return {
 			// Особа
@@ -258,7 +277,7 @@ export class DiplomaGeneratorService {
 			bossInitialsSurnameEn: this.initialsSurname(d.bossFioEn),
 			// Вступний документ (§6.2.2 — з ЄДЕБО)
 			entryDocumentUk: d.entryDocumentUk ?? '',
-			entryDocumentEn: d.entryDocumentEn ?? '',
+			entryDocumentEn: latinize(d.entryDocumentEn ?? ''),
 			// Зведена відомість
 			qualificationWorkTitleUk: d.qualificationWorkTitleUk ?? '',
 			qualificationWorkTitleEn: d.qualificationWorkTitleEn ?? '',
@@ -268,8 +287,9 @@ export class DiplomaGeneratorService {
 				index: i + 1,
 				code: c.code ?? '',
 				codeEn: c.code ?? '', // код однаковий в обох мовах
+				codeLatin: componentCodeEn(c.code), // ОК1 → EC1, ВК1 → SC1
 				nameUk: c.nameUk,
-				nameEn: c.nameEn ?? '',
+				nameEn: c.nameEn?.trim() || componentNameEn(c.nameUk) || '',
 				ects: c.ects === null ? '' : this.fmtEcts(Number(c.ects)),
 				gradeUk: c.grade ? GRADE_LABELS[c.grade].uk : '',
 				gradeEn: c.grade ? GRADE_LABELS[c.grade].en : ''
@@ -282,7 +302,7 @@ export class DiplomaGeneratorService {
 			qualificationNameEn2: t?.qualificationNameEn2 ?? '',
 			degreeNameUk: t?.degreeNameUk ?? '',
 			degreeNameEn: t?.degreeNameEn ?? '',
-			studyPeriod: this.studyPeriod(d, t?.studyPeriod ?? null),
+			studyPeriod,
 			accrCertSeries: accreditation?.series ?? '',
 			accrCertNumber: accreditation?.number ?? '',
 			accrCertDate: this.fmtAccrDate(
@@ -294,41 +314,56 @@ export class DiplomaGeneratorService {
 			accrInstitutionNameEn: accreditation?.institutionEn ?? '',
 			// Готовий рядок сертифіката про акредитацію (з датою DD/MM/YYYY).
 			accreditationText: this.accreditationText(accreditation),
+			accreditationTextEn: this.accreditationTextEn(
+				accreditation,
+				accreditedByEn
+			),
+			// Орган акредитації в називному відмінку
+			accreditorUk:
+				d.accreditationName?.trim() ||
+				accreditation?.institution?.trim() ||
+				'',
 			// «акредитована ким»: спершу орган із замовлення документа
 			accreditedByUk: institutionInstrumental(
 				d.accreditationName?.trim() || accreditation?.institution
 			),
-			accreditedByEn:
-				d.accreditationNameEn?.trim() ||
-				accreditation?.institutionEn ||
-				'',
+			accreditedByEn,
 			// Поля форми наказу МОН № 466 — збираються з даних системи
 			...verbs,
-			qualificationFullUk:
-				d.qualificationName?.trim() ||
-				join(
-					t?.qualificationNameUk?.trim() ||
-						'Фаховий молодший бакалавр',
-					t?.qualificationNameUk2?.trim() ?? ''
-				),
+			qualificationFullUk: this.qualificationUk(d, speciality.name),
+			qualificationFullEn: this.qualificationEn(d, specialityEn.name),
 			professionalQualificationUk: ctx.professionalQualificationUk ?? '',
 			institutionStatusUk: [universityName, ctx.institution?.statusUk]
 				.filter(Boolean)
 				.join('. '),
 			contactsUk: ctx.institution?.contactsUk ?? '',
 			programLengthUk: programLengthUk(ctx.curriculum),
-			admissionRequirementsUk: admissionRequirementsUk(
-				ctx.curriculum?.admissionBasis ?? null
-			),
+			programLengthEn: programLengthEn(ctx.curriculum),
+			admissionRequirementsUk: admissionRequirementsUk(admissionBasis),
+			admissionRequirementsEn: admissionRequirementsEn(admissionBasis),
+			isBasicSecondaryEntry: admissionBasis === 'AFTER_9TH_GRADE',
+			educationFormNameEn: educationFormEn(d.educationFormName),
+			isFullTime: educationFormEn(d.educationFormName) === 'Full-time',
 			learningOutcomesUk: ctx.learningOutcomesUk ?? '',
+			learningOutcomesEn: ctx.learningOutcomesEn ?? '',
+			// П. 5.2 — перелік професій ОПП
+			hasOccupations: Boolean(ctx.occupationsUk?.trim()),
+			occupationsUk: ctx.occupationsUk ?? '',
+			occupationsEn: ctx.occupationsEn ?? '',
 			studyPlaces: [
 				{
 					name: universityName,
-					period: this.studyPeriod(d, t?.studyPeriod ?? null)
+					nameEn: d.universityPrintNameEn ?? '',
+					period: studyPeriod,
+					durationUk: durationUk(studyMonths),
+					durationEn: durationEn(studyMonths)
 				},
 				...ctx.mobility.map(m => ({
 					name: `${m.name} (програма академічної мобільності)`,
-					period: `${this.fmtBirthday(m.from)}-${this.fmtBirthday(m.to)}`
+					nameEn: `${latinize(m.name)} (academic mobility programme)`,
+					period: `${this.fmtBirthday(m.from)}-${this.fmtBirthday(m.to)}`,
+					durationUk: durationUk(monthsBetween(m.from, m.to)),
+					durationEn: durationEn(monthsBetween(m.from, m.to))
 				}))
 			]
 		}
@@ -404,6 +439,72 @@ export class DiplomaGeneratorService {
 		if (endDate) s += `, дійсний до ${endDate}`
 
 		return s
+	}
+
+	/** Англійський відповідник {@link accreditationText}. */
+	private accreditationTextEn(
+		a: AccreditationFacts | null,
+		institution: string
+	): string {
+		if (!this.accreditationText(a)) return ''
+		const certDate = this.fmtAccrDate(a?.certDate ?? null)
+		const decisionDate = this.fmtAccrDate(a?.decisionDate ?? null)
+		const endDate = this.fmtAccrDate(a?.endDate ?? null)
+		const protocol = [
+			a?.protocol?.trim() && `protocol № ${a.protocol.trim()}`,
+			decisionDate && `dated ${decisionDate}`
+		]
+			.filter(Boolean)
+			.join(' ')
+		const certificate = join(
+			'Certificate of accreditation',
+			latinize(a?.series?.trim() ?? ''),
+			a?.number?.trim() ? `№ ${a.number.trim()}` : '',
+			certDate && `dated ${certDate}`
+		)
+		return [
+			join(
+				institution
+					? `${certificate}, issued by ${institution}`
+					: certificate,
+				protocol && `(${protocol})`
+			),
+			endDate && `valid until ${endDate}`
+		]
+			.filter(Boolean)
+			.join(', ')
+	}
+
+	/**
+	 * П. 2.1: «Фаховий молодший бакалавр з менеджменту». Замовлення ЄДЕБО часто
+	 * має лише ступінь — тоді спеціальність дописується, якщо її назву вдалося
+	 * поставити в родовий відмінок.
+	 */
+	private qualificationUk(d: DiplomaRow, speciality: string): string {
+		const name =
+			d.qualificationName?.trim() ||
+			d.template?.qualificationNameUk?.trim() ||
+			'Фаховий молодший бакалавр'
+		if (/\sзі?\s/i.test(name)) return name
+		const genitive = specialityGenitive(speciality)
+		return join(
+			name,
+			d.template?.qualificationNameUk2?.trim() ||
+				(genitive ? `з ${genitive}` : '')
+		)
+	}
+
+	private qualificationEn(d: DiplomaRow, speciality: string): string {
+		const name =
+			d.template?.qualificationNameEn?.trim() ||
+			(speciality
+				? 'Professional Junior Bachelor in'
+				: 'Professional Junior Bachelor')
+		return join(
+			name,
+			d.template?.qualificationNameEn2?.trim() ||
+				(/\sin$/i.test(name) ? speciality : '')
+		)
 	}
 
 	/**

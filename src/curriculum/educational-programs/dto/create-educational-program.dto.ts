@@ -77,6 +77,32 @@ export class CreateEducationalProgramDto {
 	@MaxLength(20_000)
 	learningOutcomes?: string
 
+	@ApiPropertyOptional({
+		description: 'Програмні результати навчання англійською (п. 4.2)'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(20_000)
+	learningOutcomesEn?: string
+
+	@ApiPropertyOptional({
+		description:
+			'Професії або види діяльності, доступні випускникові (п. 5.2 додатка до диплома): «код назва» за ДК 003:2010, кожна з нового рядка',
+		example: '3436.1 Помічник керівника підприємства'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(10_000)
+	occupationsUk?: string
+
+	@ApiPropertyOptional({
+		description: 'Той самий перелік англійською (п. 5.2)'
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(10_000)
+	occupationsEn?: string
+
 	@ApiPropertyOptional()
 	@IsOptional()
 	@IsString()

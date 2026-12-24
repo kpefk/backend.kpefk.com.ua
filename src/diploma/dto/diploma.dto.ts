@@ -7,6 +7,7 @@ import {
 } from '@prisma/client'
 import { Type } from 'class-transformer'
 import {
+	ArrayMaxSize,
 	IsArray,
 	IsBoolean,
 	IsEnum,
@@ -15,7 +16,9 @@ import {
 	IsOptional,
 	IsString,
 	IsUUID,
+	MaxLength,
 	Min,
+	MinLength,
 	ValidateIf,
 	ValidateNested
 } from 'class-validator'
@@ -196,4 +199,25 @@ export class ApplyBatchTemplateDto {
 	@IsOptional()
 	@IsString()
 	groupName?: string
+}
+
+// ─── Англійські назви компонентів ─────────────────────────────────────────────
+
+class ComponentNameDto {
+	@IsString()
+	@MinLength(1)
+	@MaxLength(500)
+	nameUk!: string
+
+	@IsString()
+	@MaxLength(500)
+	nameEn!: string
+}
+
+export class SetComponentNamesDto {
+	@IsArray()
+	@ArrayMaxSize(500)
+	@ValidateNested({ each: true })
+	@Type(() => ComponentNameDto)
+	names!: ComponentNameDto[]
 }

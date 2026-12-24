@@ -99,6 +99,15 @@ export class EducationalProgramsService {
 				...(dto.learningOutcomes !== undefined && {
 					learningOutcomes: dto.learningOutcomes?.trim() || null
 				}),
+				...(dto.learningOutcomesEn !== undefined && {
+					learningOutcomesEn: dto.learningOutcomesEn?.trim() || null
+				}),
+				...(dto.occupationsUk !== undefined && {
+					occupationsUk: dto.occupationsUk?.trim() || null
+				}),
+				...(dto.occupationsEn !== undefined && {
+					occupationsEn: dto.occupationsEn?.trim() || null
+				}),
 				...(dto.notes !== undefined && { notes: dto.notes }),
 				...(dto.isActive !== undefined && { isActive: dto.isActive })
 			},

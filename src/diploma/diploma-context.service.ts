@@ -210,6 +210,9 @@ export class DiplomaContextService {
 			studyProgramNameUk: program?.name ?? null,
 			studyProgramNameEn: program?.studyProgramNameEn ?? null,
 			learningOutcomesUk: program?.learningOutcomes ?? null,
+			learningOutcomesEn: program?.learningOutcomesEn ?? null,
+			occupationsUk: program?.occupationsUk ?? null,
+			occupationsEn: program?.occupationsEn ?? null,
 			accreditation: program ? accreditationOf(program) : null,
 			institution,
 			mobility: student.academicMobilities.map(m => ({

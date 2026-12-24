@@ -44,6 +44,7 @@ import {
 	ApplyBatchTemplateDto,
 	AssignTemplateDto,
 	ImportCommitDto,
+	SetComponentNamesDto,
 	SetGradesDto,
 	UpdateDiplomaDto
 } from './dto/diploma.dto'
@@ -180,6 +181,28 @@ export class DiplomaController {
 	@HttpCode(HttpStatus.OK)
 	public readiness(@Param('id') id: string) {
 		return this.readinessService.checkBatch(id)
+	}
+
+	@ApiOperation({
+		summary: 'Освітні компоненти партії з англійськими назвами'
+	})
+	@Get('batches/:id/component-names')
+	@HttpCode(HttpStatus.OK)
+	public componentNames(@Param('id') id: string) {
+		return this.diplomaService.componentNames(id)
+	}
+
+	@ApiOperation({
+		summary:
+			'Зберегти англійські назви компонентів для всіх дипломів партії'
+	})
+	@Patch('batches/:id/component-names')
+	@HttpCode(HttpStatus.OK)
+	public setComponentNames(
+		@Param('id') id: string,
+		@Body() dto: SetComponentNamesDto
+	) {
+		return this.diplomaService.setComponentNames(id, dto)
 	}
 
 	// ── Grade sheet ────────────────────────────────────────────────────────────

@@ -1,21 +1,29 @@
 import Docxtemplater from 'docxtemplater'
 import PizZip from 'pizzip'
 
+import { componentCodeEn, componentNameEn } from './component-names.en'
 import {
 	type AccreditationFacts,
 	type DiplomaContext,
 	durationUk,
 	EMPTY_CONTEXT,
 	institutionInstrumental,
+	monthsBetween,
 	programLengthUk,
+	specialityGenitive,
 	splitSpeciality
 } from './diploma-context'
 import type { DiplomaContextService } from './diploma-context.service'
+import { durationEn } from './diploma-english'
 import {
 	DiplomaGeneratorService,
 	type DiplomaRow
 } from './diploma-generator.service'
-import { DiplomaReadinessService } from './diploma-readiness.service'
+import {
+	DiplomaReadinessService,
+	type TemplateTexts
+} from './diploma-readiness.service'
+import { withLists } from './diploma-required-fields'
 import { findMissingPlaceholders } from './diploma.placeholders'
 import { officialTemplate } from './official/official-template'
 
@@ -45,6 +53,9 @@ const context: DiplomaContext = {
 	},
 	specialityCode: '122',
 	learningOutcomesUk: 'РН01. Перший результат.\nРН02. Другий результат.',
+	learningOutcomesEn: 'LO01. First outcome.\nLO02. Second outcome.',
+	occupationsUk: '3121 Технік-програміст;\n3439 Фахівець.',
+	occupationsEn: '3121 Software technician;\n3439 Specialist.',
 	accreditation,
 	institution: {
 		name: 'Фаховий коледж',
@@ -70,7 +81,7 @@ function component(
 		diplomaId: 'd1',
 		code: `ОК${index}`,
 		nameUk: `Дисципліна ${index}`,
-		nameEn: null,
+		nameEn: `Subject ${index}`,
 		ects: 90 as never,
 		type: 'REGULAR',
 		controlForm: 'EXAM',
@@ -120,7 +131,8 @@ function row(over: Partial<DiplomaRow> = {}): DiplomaRow {
 		educationFormName: 'Очна (денна)',
 		entryDocumentUk:
 			'Свідоцтво про здобуття базової середньої освіти, AA 00000001, Ліцей № 1, Україна, 17.06.2022',
-		entryDocumentEn: null,
+		entryDocumentEn:
+			'Certificate of Basic Secondary Education, No. ВС 00000001, ЛІЦЕЙ № 1 М. КОВЕЛЯ, 17.06.2022',
 		entryYearEnd: 2022,
 		studyDateBegin: new Date(Date.UTC(2022, 8, 1)),
 		studyDateEnd: new Date(Date.UTC(2026, 5, 30)),
@@ -160,7 +172,7 @@ async function render(
 		.replace(/&apos;/g, "'")
 }
 
-describe('Вбудовані документи за наказом МОН № 466', () => {
+describe('Вбудовані документи коледжу', () => {
 	it.each(['diploma', 'addendum'] as const)(
 		'%s: buildData() покриває кожен плейсхолдер форми',
 		async kind => {
@@ -176,7 +188,7 @@ describe('Вбудовані документи за наказом МОН № 4
 					}
 				}
 			)
-			doc.render(data)
+			doc.render(withLists(data))
 			expect(unknown).toEqual([])
 		}
 	)
@@ -190,30 +202,40 @@ describe('Вбудовані документи за наказом МОН № 4
 		}
 	)
 
-	it('диплом двомовний, дієслова узгоджено зі статтю', async () => {
+	it('диплом двомовний, порожні рядки форми лишаються лінійками', async () => {
 		const text = await render('diploma')
-		expect(text).toContain('закінчила у 2026 році')
-		expect(text).toContain('Здобула освітню кваліфікацію:')
-		expect(text).toContain("спеціальність 122 Комп'ютерні науки")
-		expect(text).toContain('Specialty 122 Computer Sciences')
-		expect(text).toContain(
-			'акредитована Державною службою якості освіти України'
-		)
-		expect(text).toContain('Диплом з відзнакою')
-		expect(text).not.toMatch(/спеціалізація|Професійна кваліфікація|\{/)
+		expect(text).toContain('закінчив(ла) у 2026 році')
+		expect(text).toContain("122 Комп'ютерні науки")
+		expect(text).toContain('122 Computer Sciences')
+		expect(text).toContain('Державна служба якості освіти України')
+		expect(text).toContain('Додаткова інформація Диплом з відзнакою')
+		expect(text).toMatch(/спеціалізація _{5}/)
+		expect(text).not.toContain('{')
 	})
 
 	it('додаток містить дані плану, акредитації та документа про вступ', async () => {
 		const text = await render('addendum')
 		for (const value of [
 			'180 кредитів ЄКТС, 3 роки 10 місяців',
-			'Базова середня освіта',
-			'РН01. Перший результат.',
+			"Фаховий молодший бакалавр з комп'ютерних наук",
+			'Professional Junior Bachelor in Computer Sciences',
+			'180 ECTS credits, 3 years 10 months',
+			'Базова загальна середня освіта',
+			'РН01. Перший результат.\nРН02. Другий результат.',
+			'LO02. Second outcome.',
+			'ДК 003:2010:\n3121 Технік-програміст;\n3439 Фахівець.\nПерелік посад',
+			'3121 Software technician;',
+			'ОК1/',
+			'EC1',
+			'Subject 1',
+			'No. VS 00000001, LYCEUM № 1 M. KOVELIA',
+			'issued by The State Service of Education Quality of Ukraine (protocol № 13 dated 08/12/2025), valid until 01/07/2030',
 			'Ліцей № 1',
 			'серія ДС № 006743 від 10/12/2025, виданий Державною службою якості освіти України (протокол № 13 від 08/12/2025), дійсний до 01/07/2030',
-			'Фаховий коледж: 01/09/2022-30/06/2026',
-			'Коледж-партнер (програма академічної мобільності): 01/02/2025-31/05/2025',
-			'П. ЗРАЗКОВИЙ',
+			'01/09/2022-30/06/2026\n3 роки 10 місяців',
+			'Коледж-партнер (програма академічної мобільності)',
+			'01/02/2025-31/05/2025\n4 місяці',
+			'Петро ЗРАЗКОВИЙ',
 			'180,0'
 		]) {
 			expect(text).toContain(value)
@@ -227,8 +249,23 @@ describe('Вбудовані документи за наказом МОН № 4
 			row({ entryDocumentUk: null }),
 			EMPTY_CONTEXT
 		)
-		expect(text).toMatch(/6\.2\.2[^\n]+\n____________/)
-		expect(text).toMatch(/6\.2\.3[^\n]+\n____________/)
+		// Без переліку професій у п. 5.2 лишається лінійка, а не порожній список
+		expect(text).not.toContain('Фахівець здатен виконувати')
+		expect(text).toMatch(/5\.2\sДоступ[^\n]+\n[\s\S]{0,120}_{20,}/)
+		expect(text).toMatch(/6\.2\.2[\s\S]+?\n____________\n/)
+		expect(text).toMatch(/6\.2\.3[\s\S]+?\n____________\n/)
+	})
+
+	it('вступ не після 9 класу → рівень освіти за карткою', async () => {
+		const text = await render('addendum', row(), {
+			...context,
+			curriculum: {
+				...context.curriculum!,
+				admissionBasis: 'AFTER_11TH_GRADE'
+			}
+		})
+		expect(text).toContain('Повна загальна (профільна) середня освіта')
+		expect(text).not.toContain('Базова загальна середня освіта')
 	})
 })
 
@@ -238,8 +275,12 @@ describe('DiplomaReadinessService.issuesOf', () => {
 		null as never,
 		generator(row())
 	)
+	let templates: TemplateTexts
+	beforeAll(async () => {
+		templates = await service.templateTexts(null)
+	})
 	const codes = (d: DiplomaRow, ctx = context): string[] =>
-		service.issuesOf(d, ctx).map(i => i.code)
+		service.issuesOf(d, ctx, templates).map(i => i.code)
 
 	it('повністю заповнений диплом не має зауважень', () => {
 		expect(codes(row())).toEqual([])
@@ -251,6 +292,27 @@ describe('DiplomaReadinessService.issuesOf', () => {
 			components: [component(1, { grade: null })]
 		})
 		expect(codes(d)).toEqual(['lastNameEn', 'grades', 'ects'])
+	})
+
+	it('просить англійські тексти, лише коли шаблон їх друкує', () => {
+		const d = row({
+			components: [component(1, { nameEn: null, ects: 180 as never })]
+		})
+		const ctx = {
+			...context,
+			learningOutcomesEn: null,
+			occupationsEn: null
+		}
+		expect(codes(d, ctx)).toEqual([
+			'learningOutcomesEn',
+			'componentNamesEn',
+			'occupationsEn'
+		])
+		const ukrainianOnly: TemplateTexts = {
+			diploma: '{lastNameUk}',
+			addendum: '{lastNameUk}{learningOutcomesUk}{nameUk}'
+		}
+		expect(service.issuesOf(d, ctx, ukrainianOnly)).toEqual([])
 	})
 
 	it('попереджає, коли акредитація спливає до дати видачі', () => {
@@ -278,6 +340,38 @@ describe('Форматування даних форми', () => {
 				admissionBasis: 'AFTER_11TH_GRADE'
 			})
 		).toBe('121 кредит ЄКТС, 2 роки')
+	})
+
+	it('місяці навчання рахує з останнім днем включно', () => {
+		const date = (y: number, m: number, d: number): Date =>
+			new Date(Date.UTC(y, m - 1, d))
+		expect(monthsBetween(date(2022, 9, 1), date(2026, 1, 31))).toBe(41)
+		expect(monthsBetween(date(2022, 9, 1), date(2026, 6, 30))).toBe(46)
+		expect(monthsBetween(date(2022, 9, 1), date(2026, 6, 15))).toBe(45)
+		expect(durationEn(13)).toBe('1 year 1 month')
+	})
+
+	it.each([
+		['Менеджмент', 'менеджменту'],
+		["Комп'ютерні науки", "комп'ютерних наук"],
+		['Галузеве машинобудування', 'галузевого машинобудування'],
+		['Автомобільний транспорт', 'автомобільного транспорту'],
+		[
+			'Транспортні технології (на автомобільному транспорті)',
+			'транспортних технологій (на автомобільному транспорті)'
+		],
+		['Невідоме щось', null]
+	])('спеціальність у родовому відмінку: %s', (name, expected) => {
+		expect(specialityGenitive(name)).toBe(expected)
+	})
+
+	it('перекладає курсові за назвою дисципліни, невідоме лишає порожнім', () => {
+		expect(
+			componentNameEn('Курсова робота з дисципліни «Менеджмент»')
+		).toBe('Course work in management')
+		expect(componentNameEn('Невідома дисципліна')).toBeNull()
+		expect(componentCodeEn('ОК 12')).toBe('EC 12')
+		expect(componentCodeEn('ВК1')).toBe('SC1')
 	})
 
 	it('відокремлює код спеціальності від назви', () => {

@@ -66,7 +66,11 @@ describe('DiplomaAutofillService.autofillBatch', () => {
 				]),
 				update: jest.fn()
 			},
-			diplomaComponent: { createMany: jest.fn(), update: jest.fn() },
+			diplomaComponent: {
+				createMany: jest.fn(),
+				update: jest.fn(),
+				...findMany([{ nameUk: 'Право', nameEn: 'Law' }])
+			},
 			curriculumSection: findMany([
 				{
 					versionId: 'v1',
@@ -134,7 +138,7 @@ describe('DiplomaAutofillService.autofillBatch', () => {
 		})
 	})
 
-	it('заповнює лише порожні оцінки, внесені вручну не чіпає', async () => {
+	it('заповнює лише порожні оцінки й переклади, внесені вручну не чіпає', async () => {
 		const manual = (id: string, nameUk: string, grade: string | null) => ({
 			id,
 			code: null,
@@ -152,6 +156,8 @@ describe('DiplomaAutofillService.autofillBatch', () => {
 
 		expect(prisma.diplomaComponent.createMany).not.toHaveBeenCalled()
 		expect(prisma.diplomaComponent.update.mock.calls).toEqual([
+			[{ where: { id: 'x1' }, data: { nameEn: 'History' } }],
+			[{ where: { id: 'x2' }, data: { nameEn: 'Law' } }],
 			[{ where: { id: 'x2' }, data: { grade: 'EXCELLENT' } }]
 		])
 		expect(firstArg(prisma.diploma.update)).toMatchObject({

@@ -990,7 +990,14 @@ model EducationalProgram {
 
   /// Програмні результати навчання — п. 4.2 додатка до диплома. Ручне поле
   /// (в ЄДЕБО їх немає): вводиться один раз на ОПП, sync не перезаписує.
-  learningOutcomes String? @map("learning_outcomes")
+  learningOutcomes   String? @map("learning_outcomes")
+  learningOutcomesEn String? @map("learning_outcomes_en")
+
+  /// П. 5.2 додатка: професії або види діяльності, доступні випускникові, —
+  /// по одній у рядку, «код назва» за ДК 003:2010. Джерело — стандарт фахової
+  /// передвищої освіти чи ОПП, тому поле ручне; sync не перезаписує.
+  occupationsUk String? @map("occupations_uk")
+  occupationsEn String? @map("occupations_en")
 
   curricula Curriculum[]
 

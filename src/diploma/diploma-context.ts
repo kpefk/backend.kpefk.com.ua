@@ -17,6 +17,10 @@ export interface DiplomaContext {
 	studyProgramNameUk: string | null
 	studyProgramNameEn: string | null
 	learningOutcomesUk: string | null
+	learningOutcomesEn: string | null
+	/** П. 5.2: по одній професії в рядку. */
+	occupationsUk: string | null
+	occupationsEn: string | null
 	accreditation: AccreditationFacts | null
 	institution: InstitutionFacts | null
 	/** Заклади-партнери, де здобувач навчався за програмами мобільності. */
@@ -62,6 +66,9 @@ export const EMPTY_CONTEXT: DiplomaContext = {
 	studyProgramNameUk: null,
 	studyProgramNameEn: null,
 	learningOutcomesUk: null,
+	learningOutcomesEn: null,
+	occupationsUk: null,
+	occupationsEn: null,
 	accreditation: null,
 	institution: null,
 	mobility: []
@@ -98,6 +105,63 @@ export function durationUk(months: number): string {
 	]
 		.filter(Boolean)
 		.join(' ')
+}
+
+/**
+ * Повні місяці навчання. Останній день включно: 01.09.2022–31.01.2026 — це
+ * 41 місяць, а не 40.
+ */
+export function monthsBetween(from: Date, to: Date): number {
+	const end = new Date(to)
+	end.setUTCDate(end.getUTCDate() + 1)
+	const months =
+		(end.getUTCFullYear() - from.getUTCFullYear()) * 12 +
+		end.getUTCMonth() -
+		from.getUTCMonth()
+	return Math.max(
+		0,
+		end.getUTCDate() < from.getUTCDate() ? months - 1 : months
+	)
+}
+
+/** Родовий відмінок слів у назвах спеціальностей; прикметники — за закінченням. */
+const GENITIVE_NOUNS: Readonly<Record<string, string>> = {
+	менеджмент: 'менеджменту',
+	маркетинг: 'маркетингу',
+	транспорт: 'транспорту',
+	облік: 'обліку',
+	науки: 'наук',
+	технології: 'технологій',
+	фінанси: 'фінансів',
+	системи: 'систем',
+	економіка: 'економіки',
+	інженерія: 'інженерії',
+	торгівля: 'торгівлі',
+	право: 'права',
+	машинобудування: 'машинобудування',
+	оподаткування: 'оподаткування',
+	підприємництво: 'підприємництва'
+}
+
+/**
+ * «Комп'ютерні науки» → «комп'ютерних наук». Якщо хоч одне слово незнайоме —
+ * null: пропустити уточнення безпечніше, ніж надрукувати хибний відмінок.
+ */
+export function specialityGenitive(name: string): string | null {
+	// Уточнення в дужках («(на автомобільному транспорті)») не відмінюється.
+	const [, main, note] = /^([^(]*)(.*)$/s.exec(name.trim().toLowerCase())!
+	const words = main.split(/\s+/).filter(Boolean)
+	if (words.length === 0) return null
+	const result = words.map(word => {
+		if (word === 'і' || word === 'та' || word === 'й') return word
+		const noun = GENITIVE_NOUNS[word]
+		if (noun) return noun
+		if (/(ий|[нв]е)$/.test(word)) return word.replace(/(ий|е)$/, 'ого')
+		if (/ні$/.test(word)) return word.replace(/і$/, 'их')
+		return null
+	})
+	if (result.includes(null)) return null
+	return [...result, note].filter(Boolean).join(' ')
 }
 
 /** П. 3.2 додатка: «180 кредитів ЄКТС, 3 роки 10 місяців». */

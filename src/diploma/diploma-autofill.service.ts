@@ -10,6 +10,7 @@ import {
 import { EdboSyncService } from '@/edbo/sync/edbo-sync.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { componentNameEn } from './component-names.en'
 import {
 	DiplomaContextService,
 	type DiplomaStudent,
@@ -90,7 +91,7 @@ export class DiplomaAutofillService {
 		const students = await this.contexts.matchStudents(diplomas)
 		const plans = await this.loadPlans([...students.values()])
 		const records = await this.loadRecords([...students.values()])
-		const translations = await this.loadTranslations(plans)
+		const translations = await this.loadTranslations()
 
 		for (const diploma of diplomas) {
 			const student = students.get(diploma.id)
@@ -137,6 +138,12 @@ export class DiplomaAutofillService {
 	): Promise<{ created: number; graded: number }> {
 		const isNew = diploma.components.length === 0
 		const grades = isNew ? [] : missingGrades(diploma.components, derived)
+		const untranslated = diploma.components.flatMap(c => {
+			const nameEn = c.nameEn?.trim()
+				? null
+				: componentNameEn(c.nameUk, translations)
+			return nameEn ? [{ id: c.id, nameEn }] : []
+		})
 		const gradeById = new Map(grades.map(g => [g.id, g.grade]))
 		const finalComponents = isNew
 			? derived
@@ -162,9 +169,7 @@ export class DiplomaAutofillService {
 								diplomaId: diploma.id,
 								code: c.code,
 								nameUk: c.nameUk,
-								nameEn:
-									translations.get(normalizeName(c.nameUk)) ??
-									null,
+								nameEn: componentNameEn(c.nameUk, translations),
 								ects: c.ects,
 								type: c.type,
 								controlForm: c.controlForm,
@@ -174,6 +179,12 @@ export class DiplomaAutofillService {
 						})
 					]
 				: []),
+			...untranslated.map(c =>
+				this.prisma.diplomaComponent.update({
+					where: { id: c.id },
+					data: { nameEn: c.nameEn }
+				})
+			),
 			...grades.map(g =>
 				this.prisma.diplomaComponent.update({
 					where: { id: g.id },
@@ -365,19 +376,26 @@ export class DiplomaAutofillService {
 	}
 
 	/**
-	 * Англійські назви компонентів, які вже перекладено в будь-якому шаблоні
-	 * дипломів: у навчальному плані перекладу немає.
+	 * Англійські назви компонентів, які вже перекладено в шаблонах або раніше
+	 * виданих дипломах: у навчальному плані перекладу немає. Переклад з диплома
+	 * має перевагу — його перевірено перед друком.
 	 */
-	private async loadTranslations(
-		plans: ReadonlyMap<string, PlanComponent[]>
-	): Promise<Map<string, string>> {
-		if (plans.size === 0) return new Map()
-		const rows = await this.prisma.diplomaTemplateComponent.findMany({
+	private async loadTranslations(): Promise<Map<string, string>> {
+		const translated = {
 			where: { nameEn: { not: null } },
+			distinct: ['nameUk', 'nameEn'],
 			select: { nameUk: true, nameEn: true }
-		})
+		} satisfies Prisma.DiplomaTemplateComponentFindManyArgs &
+			Prisma.DiplomaComponentFindManyArgs
+		const [templates, diplomas] = await Promise.all([
+			this.prisma.diplomaTemplateComponent.findMany(translated),
+			this.prisma.diplomaComponent.findMany({
+				...translated,
+				orderBy: { diploma: { createdAt: 'asc' } }
+			})
+		])
 		return new Map(
-			rows.flatMap(r =>
+			[...templates, ...diplomas].flatMap(r =>
 				r.nameEn?.trim()
 					? [[normalizeName(r.nameUk), r.nameEn] as const]
 					: []
