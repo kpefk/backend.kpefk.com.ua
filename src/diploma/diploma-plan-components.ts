@@ -121,9 +121,8 @@ function diplomaType(component: PlanComponent): DiplomaComponentType {
 }
 
 /**
- * Підсумкова оцінка з компонента, що викладався кілька семестрів, — результат
- * останнього семестрового контролю. Якщо контролі дали різні оцінки, рядок
- * позначається для перевірки: правила виведення в додаток Положення не містить.
+ * Оцінка з компонента, що викладався кілька семестрів, — остання: зазвичай
+ * перший семестр завершується заліком, а другий екзаменом. Правило закладу.
  */
 function finalGrade(
 	component: PlanComponent,
@@ -140,14 +139,7 @@ function finalGrade(
 	const lastGrade = last ? record.semesterGrades.get(last.id) : undefined
 	if (!lastGrade) return { grade: null, review: null, controlForm }
 
-	const scaled = controlled
-		.map(t => record.semesterGrades.get(t.id))
-		.filter(g => g !== undefined && g !== 'PASSED' && g !== 'NOT_PASSED')
-	const review =
-		new Set(scaled).size > 1
-			? `«${component.name}»: взято останній семестр (${GRADE_UK[lastGrade]}), у семестрах були ${scaled.map(g => GRADE_UK[g]).join(', ')}`
-			: null
-	return { grade: DIPLOMA_GRADE[lastGrade], review, controlForm }
+	return { grade: DIPLOMA_GRADE[lastGrade], review: null, controlForm }
 }
 
 /**

@@ -50,13 +50,16 @@ const record = (
 })
 
 describe('deriveComponents', () => {
-	it('бере оцінку останнього семестру й позначає розбіжність', () => {
+	it('кілька семестрів → остання оцінка: залік, потім екзамен', () => {
 		const [row] = deriveComponents(
 			[component()],
-			record({ t1: 'GOOD', t2: 'EXCELLENT' })
+			record({ t1: 'PASSED', t2: 'EXCELLENT' })
 		)
-		expect(row).toMatchObject({ ects: 6, grade: 'EXCELLENT' })
-		expect(row.review).toContain('добре, відмінно')
+		expect(row).toMatchObject({
+			ects: 6,
+			grade: 'EXCELLENT',
+			review: null
+		})
 	})
 
 	it('без оцінки останнього семестру не підставляє попередню', () => {
