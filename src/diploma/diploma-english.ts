@@ -24,7 +24,7 @@ export function durationEn(months: number): string {
 
 /** П. 3.2: «150 ECTS credits, 3 years 5 months». */
 export function programLengthEn(curriculum: CurriculumFacts | null): string {
-	if (!curriculum) return ''
+	if (!curriculum?.totalEcts) return ''
 	return [
 		`${curriculum.totalEcts} ECTS credits`,
 		durationEn(curriculum.studyDurationMonths)
@@ -56,6 +56,50 @@ export function educationFormEn(name: string | null | undefined): string {
 	if (/дуальн/i.test(form)) return 'Dual'
 	if (/дистанц/i.test(form)) return 'Distance'
 	return ''
+}
+
+/** Документи про освіту, що бувають підставою для вступу. */
+const DOCUMENT_TYPES: readonly (readonly [RegExp, string])[] = [
+	[
+		/базов\p{L}*(?: загальн\p{L}*)? середн/iu,
+		'Certificate of Basic Secondary Education'
+	],
+	[
+		/повн\p{L}* (?:загальн\p{L}* )?середн/iu,
+		'Certificate of Complete General Secondary Education'
+	],
+	[
+		/професійн\p{L}*[ -]*\(?(?:професійно-)?технічн/iu,
+		'Diploma of Vocational Education'
+	],
+	[/кваліфікован\p{L}* робітник/iu, 'Diploma of Qualified Worker'],
+	[/фахов\p{L}* молодш/iu, 'Diploma of Professional Junior Bachelor'],
+	[/молодш\p{L}* спеціаліст/iu, 'Diploma of Junior Specialist'],
+	[/бакалавр/iu, "Bachelor's Diploma"]
+]
+
+/** Тип документа англійською; невідомий → порожньо, щоб пропуск було видно. */
+export function documentTypeEn(typeUk: string): string {
+	return DOCUMENT_TYPES.find(([match]) => match.test(typeUk))?.[1] ?? ''
+}
+
+/**
+ * П. 6.2.2, внесений вручну одним рядком: «тип, серія номер, заклад, країна,
+ * дата». Якщо номер написано разом із типом, повертає порожньо: інакше він
+ * мовчки зник би з англійського тексту.
+ */
+export function entryDocumentEn(textUk: string): string {
+	const [type = '', ...rest] = textUk.split(',').map(part => part.trim())
+	const typeEn = /\d/.test(type) ? '' : documentTypeEn(type)
+	if (!typeEn) return ''
+	const [number = '', ...details] = rest
+	return [
+		typeEn,
+		/\d/.test(number) ? `No. ${latinize(number)}` : latinize(number),
+		...details.map(latinize)
+	]
+		.filter(Boolean)
+		.join(', ')
 }
 
 /** Сталі слова з назв закладів освіти; решта транслітерується. */

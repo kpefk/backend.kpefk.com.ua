@@ -4,6 +4,7 @@ import { type Prisma } from '@prisma/client'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import { componentNameEn } from './component-names.en'
+import { diplomaFieldsData } from './diploma-fields'
 import { computeHonors } from './diploma-honors'
 import {
 	SetComponentNamesDto,
@@ -40,6 +41,7 @@ export class DiplomaService {
 	/**
 	 * Атомарно призначає `templateId` набору дипломів і перезаписує їхні компоненти
 	 * знімком зі шаблону — однією транзакцією (а не по транзакції на диплом).
+	 * Окремо введену відомість не чіпає: для неї шаблон визначає лише файли Word.
 	 */
 	private async reassignTemplate(
 		diplomaIds: string[],
@@ -47,18 +49,27 @@ export class DiplomaService {
 		components: TemplateComponentRow[]
 	): Promise<void> {
 		if (diplomaIds.length === 0) return
+		const own = await this.prisma.diploma.findMany({
+			where: { id: { in: diplomaIds }, hasOwnSheet: true },
+			select: { id: true }
+		})
+		const ownIds = new Set(own.map(d => d.id))
+		const shared = diplomaIds.filter(id => !ownIds.has(id))
 		await this.prisma.$transaction([
 			this.prisma.diploma.updateMany({
 				where: { id: { in: diplomaIds } },
 				data: { templateId }
 			}),
 			this.prisma.diplomaComponent.deleteMany({
-				where: { diplomaId: { in: diplomaIds } }
+				where: {
+					diplomaId: { in: diplomaIds },
+					diploma: { hasOwnSheet: false }
+				}
 			}),
-			...(components.length > 0
+			...(components.length > 0 && shared.length > 0
 				? [
 						this.prisma.diplomaComponent.createMany({
-							data: this.snapshotRows(diplomaIds, components)
+							data: this.snapshotRows(shared, components)
 						})
 					]
 				: [])
@@ -90,7 +101,8 @@ export class DiplomaService {
 	/**
 	 * Зведена відомість партії — ОКРЕМА відомість на кожну академічну групу
 	 * (studyGroupName). Стовпці кожної групи беруться з ОК дипломів САМЕ цієї групи,
-	 * тож набори ОК різних спеціальностей не перемішуються.
+	 * тож набори ОК різних спеціальностей не перемішуються. Окремо введені
+	 * відомості мають власний перелік ОК, тому йдуть окремими розділами.
 	 */
 	public async getGradeSheet(batchId: string) {
 		const diplomas = await this.prisma.diploma.findMany({
@@ -109,6 +121,7 @@ export class DiplomaService {
 				studyGroupName: true,
 				specialityName: true,
 				templateId: true,
+				hasOwnSheet: true,
 				components: {
 					orderBy: { orderIndex: 'asc' },
 					select: {
@@ -131,15 +144,27 @@ export class DiplomaService {
 		// Групуємо за назвою групи (null → «Без групи»).
 		const byGroup = new Map<string, Row[]>()
 		for (const d of diplomas) {
-			const key = d.studyGroupName ?? '—'
+			const group = d.studyGroupName ?? '—'
+			const key = d.hasOwnSheet
+				? JSON.stringify([group, d.components.map(c => c.nameUk)])
+				: group
 			const list = byGroup.get(key)
 			if (list) list.push(d)
 			else byGroup.set(key, [d])
 		}
 
-		const groups = [...byGroup.entries()]
-			.sort((a, b) => a[0].localeCompare(b[0], 'uk'))
-			.map(([groupName, ds]) => {
+		const groups = [...byGroup.values()]
+			.map(ds => ({
+				ds,
+				groupName: ds[0].studyGroupName ?? '—',
+				isIndividual: ds[0].hasOwnSheet
+			}))
+			.sort(
+				(a, b) =>
+					a.groupName.localeCompare(b.groupName, 'uk') ||
+					Number(a.isIndividual) - Number(b.isIndividual)
+			)
+			.map(({ groupName, isIndividual, ds }) => {
 				const reference =
 					ds.find(d => d.components.length > 0)?.components ?? []
 				const columns = reference.map(c => ({
@@ -167,6 +192,7 @@ export class DiplomaService {
 				}))
 				return {
 					groupName,
+					isIndividual,
 					specialityName:
 						ds.find(d => d.specialityName)?.specialityName ?? null,
 					templateId: ds.find(d => d.templateId)?.templateId ?? null,
@@ -294,6 +320,7 @@ export class DiplomaService {
 				status: true,
 				isHonors: true,
 				templateId: true,
+				isManual: true,
 				template: { select: { id: true, name: true, variant: true } },
 				_count: { select: { components: true } }
 			}
@@ -308,6 +335,7 @@ export class DiplomaService {
 			studyGroupName: d.studyGroupName,
 			status: d.status,
 			isHonors: d.isHonors,
+			isManual: d.isManual,
 			template: d.template,
 			componentCount: d._count.components
 		}))
@@ -332,9 +360,12 @@ export class DiplomaService {
 			nameEn: c.nameEn,
 			ects: c.ects === null ? null : Number(c.ects),
 			type: c.type,
+			controlForm: c.controlForm,
 			orderIndex: c.orderIndex,
 			grade: c.grade
 		}))
+		const isoDate = (value: Date | null): string | null =>
+			value?.toISOString() ?? null
 
 		return {
 			id: d.id,
@@ -344,21 +375,38 @@ export class DiplomaService {
 			firstNameUk: d.firstNameUk,
 			lastNameEn: d.lastNameEn,
 			firstNameEn: d.firstNameEn,
-			birthday: d.birthday?.toISOString() ?? null,
+			isManual: d.isManual,
+			hasOwnSheet: d.hasOwnSheet,
+			birthday: isoDate(d.birthday),
+			sexName: d.sexName,
+			personId: d.personId,
 			edeboPersonCode: d.edeboPersonCode,
 			personEducationId: d.personEducationId,
 			documentSeries: d.documentSeries,
 			documentNumber: d.documentNumber,
 			supplementId: d.supplementId,
-			graduateDate: d.graduateDate?.toISOString() ?? null,
-			issueDate: d.issueDate?.toISOString() ?? null,
+			graduateDate: isoDate(d.graduateDate),
+			issueDate: isoDate(d.issueDate),
+			programId: d.programId,
+			admissionBasis: d.admissionBasis,
+			programDurationMonths: d.programDurationMonths,
+			studyDateBegin: isoDate(d.studyDateBegin),
+			studyDateEnd: isoDate(d.studyDateEnd),
+			entryDocumentUk: d.entryDocumentUk,
+			entryDocumentEn: d.entryDocumentEn,
+			educationFormName: d.educationFormName,
 			specialityName: d.specialityName,
 			specialityNameEn: d.specialityNameEn,
 			qualificationName: d.qualificationName,
 			studyProgramName: d.studyProgramName,
+			studyProgramNameEn: d.studyProgramNameEn,
 			studyGroupName: d.studyGroupName,
 			bossFio: d.bossFio,
 			bossPost: d.bossPost,
+			bossFioEn: d.bossFioEn,
+			bossPostEn: d.bossPostEn,
+			universityPrintName: d.universityPrintName,
+			universityPrintNameEn: d.universityPrintNameEn,
 			qualificationWorkTitleUk: d.qualificationWorkTitleUk,
 			qualificationWorkTitleEn: d.qualificationWorkTitleEn,
 			isHonors: d.isHonors,
@@ -374,12 +422,14 @@ export class DiplomaService {
 	public async update(id: string, dto: UpdateDiplomaDto) {
 		const existing = await this.prisma.diploma.findUnique({
 			where: { id },
-			select: { templateId: true }
+			select: { templateId: true, hasOwnSheet: true }
 		})
 		if (!existing) throw new NotFoundException('Диплом не знайдено.')
 
 		// Зміна шаблону → знімок компонентів заново (оцінки скидаються).
+		// Окремо введену відомість шаблон не перезаписує.
 		const templateChanged =
+			!existing.hasOwnSheet &&
 			dto.templateId !== undefined &&
 			dto.templateId !== existing.templateId
 
@@ -387,6 +437,9 @@ export class DiplomaService {
 			await tx.diploma.update({
 				where: { id },
 				data: {
+					...diplomaFieldsData(dto),
+					lastNameUk: dto.lastNameUk?.trim(),
+					firstNameUk: dto.firstNameUk?.trim(),
 					templateId: dto.templateId,
 					qualificationWorkTitleUk: dto.qualificationWorkTitleUk,
 					qualificationWorkTitleEn: dto.qualificationWorkTitleEn,

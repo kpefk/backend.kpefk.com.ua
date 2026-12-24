@@ -1,15 +1,17 @@
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { type Prisma } from '@prisma/client'
+import { type AdmissionBasis, type Prisma } from '@prisma/client'
 
 import { admissionBasisFromEdbo } from '@/libs/common/edbo-admission-basis'
 import { PrismaService } from '@/prisma/prisma.service'
 
 import {
 	type AccreditationFacts,
+	type CurriculumFacts,
 	type DiplomaContext,
 	EMPTY_CONTEXT,
 	type InstitutionFacts,
+	monthsBetween,
 	splitSpeciality
 } from './diploma-context'
 
@@ -78,6 +80,16 @@ export interface DiplomaIdentity {
 	id: string
 	edeboPersonCode: string | null
 	personEducationId: number | null
+}
+
+/** Дані з самого диплома — для випускника, якого немає в системі. */
+export interface DiplomaOwnFacts extends DiplomaIdentity {
+	programId: string | null
+	admissionBasis: AdmissionBasis | null
+	programDurationMonths: number | null
+	studyDateBegin: Date | null
+	studyDateEnd: Date | null
+	components: readonly { ects: Prisma.Decimal | null }[]
 }
 
 /**
@@ -151,13 +163,16 @@ export class DiplomaContextService {
 	}
 
 	public async load(
-		diplomas: readonly DiplomaIdentity[]
+		diplomas: readonly DiplomaOwnFacts[]
 	): Promise<Map<string, DiplomaContext>> {
 		const [students, institution] = await Promise.all([
 			this.matchStudents(diplomas),
 			this.loadInstitution()
 		])
-		const programs = await this.loadPrograms([...students.values()])
+		const programs = await this.loadPrograms(
+			[...students.values()],
+			diplomas.flatMap(d => d.programId ?? [])
+		)
 
 		return new Map(
 			diplomas.map(d => {
@@ -165,8 +180,8 @@ export class DiplomaContextService {
 				return [
 					d.id,
 					student
-						? this.contextFor(student, programs, institution)
-						: { ...EMPTY_CONTEXT, institution }
+						? this.contextFor(student, d, programs, institution)
+						: this.ownContext(d, programs, institution)
 				]
 			})
 		)
@@ -174,8 +189,25 @@ export class DiplomaContextService {
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
 
+	/** Здобувача немає серед карток: беремо внесене в сам диплом і його ОПП. */
+	private ownContext(
+		diploma: DiplomaOwnFacts,
+		programs: readonly Program[],
+		institution: InstitutionFacts | null
+	): DiplomaContext {
+		const program = programs.find(p => p.id === diploma.programId)
+		return {
+			...EMPTY_CONTEXT,
+			institution,
+			curriculum: ownCurriculum(diploma),
+			...programFacts(program),
+			specializationUk: program?.specializationName?.trim() || null
+		}
+	}
+
 	private contextFor(
 		student: DiplomaStudent,
+		diploma: DiplomaOwnFacts,
 		programs: readonly Program[],
 		institution: InstitutionFacts | null
 	): DiplomaContext {
@@ -186,7 +218,12 @@ export class DiplomaContextService {
 				p =>
 					p.edeboId !== null &&
 					p.edeboId === student.universityStudyProgramId
-			) ?? programs.find(p => p.id === assignment?.curriculum.programId)
+			) ??
+			programs.find(
+				p =>
+					p.id ===
+					(assignment?.curriculum.programId ?? diploma.programId)
+			)
 		const basis = admissionBasisFromEdbo(student.baseQualificationName)
 
 		return {
@@ -199,7 +236,9 @@ export class DiplomaContextService {
 						admissionBasis:
 							basis ?? assignment.curriculum.admissionBasis
 					}
-				: null,
+				: diploma.admissionBasis
+					? ownCurriculum(diploma)
+					: null,
 			curriculumYearMismatch: yearMismatch,
 			specialityCode: splitSpeciality(student.fullSpecialityName).code,
 			specializationUk:
@@ -207,13 +246,7 @@ export class DiplomaContextService {
 				program?.specializationName?.trim() ||
 				null,
 			professionalQualificationUk: student.professionInfo?.trim() || null,
-			studyProgramNameUk: program?.name ?? null,
-			studyProgramNameEn: program?.studyProgramNameEn ?? null,
-			learningOutcomesUk: program?.learningOutcomes ?? null,
-			learningOutcomesEn: program?.learningOutcomesEn ?? null,
-			occupationsUk: program?.occupationsUk ?? null,
-			occupationsEn: program?.occupationsEn ?? null,
-			accreditation: program ? accreditationOf(program) : null,
+			...programFacts(program),
 			institution,
 			mobility: student.academicMobilities.map(m => ({
 				name: m.partnerInstitutionName,
@@ -224,12 +257,16 @@ export class DiplomaContextService {
 	}
 
 	private async loadPrograms(
-		students: readonly DiplomaStudent[]
+		students: readonly DiplomaStudent[],
+		ownProgramIds: readonly string[]
 	): Promise<Program[]> {
 		const edeboIds = students.flatMap(s => s.universityStudyProgramId ?? [])
-		const ids = students.flatMap(
-			s => pickAssignment(s).assignment?.curriculum.programId ?? []
-		)
+		const ids = [
+			...ownProgramIds,
+			...students.flatMap(
+				s => pickAssignment(s).assignment?.curriculum.programId ?? []
+			)
+		]
 		if (edeboIds.length === 0 && ids.length === 0) return []
 		return this.prisma.educationalProgram.findMany({
 			where: { OR: [{ edeboId: { in: edeboIds } }, { id: { in: ids } }] }
@@ -264,6 +301,49 @@ export class DiplomaContextService {
 			statusUk: status.filter(Boolean).join('; ') || null,
 			contactsUk: contacts.filter(Boolean).join('; ') || null
 		}
+	}
+}
+
+/** Те, що додаток бере з ОПП, незалежно від того, звідки відома програма. */
+function programFacts(
+	program: Program | undefined
+): Pick<
+	DiplomaContext,
+	| 'studyProgramNameUk'
+	| 'studyProgramNameEn'
+	| 'learningOutcomesUk'
+	| 'learningOutcomesEn'
+	| 'occupationsUk'
+	| 'occupationsEn'
+	| 'accreditation'
+> {
+	return {
+		studyProgramNameUk: program?.name ?? null,
+		studyProgramNameEn: program?.studyProgramNameEn ?? null,
+		learningOutcomesUk: program?.learningOutcomes ?? null,
+		learningOutcomesEn: program?.learningOutcomesEn ?? null,
+		occupationsUk: program?.occupationsUk ?? null,
+		occupationsEn: program?.occupationsEn ?? null,
+		accreditation: program ? accreditationOf(program) : null
+	}
+}
+
+/**
+ * Обсяг програми без навчального плану: кредити — сума відомості, тривалість —
+ * внесена або за періодом навчання.
+ */
+function ownCurriculum(d: DiplomaOwnFacts): CurriculumFacts {
+	return {
+		totalEcts: d.components.reduce(
+			(sum, c) => sum + Number(c.ects ?? 0),
+			0
+		),
+		studyDurationMonths:
+			d.programDurationMonths ??
+			(d.studyDateBegin && d.studyDateEnd
+				? monthsBetween(d.studyDateBegin, d.studyDateEnd)
+				: 0),
+		admissionBasis: d.admissionBasis
 	}
 }
 

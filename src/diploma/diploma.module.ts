@@ -10,6 +10,7 @@ import { DiplomaContextService } from './diploma-context.service'
 import { DiplomaEdboService } from './diploma-edbo.service'
 import { DiplomaGeneratorService } from './diploma-generator.service'
 import { DiplomaImportService } from './diploma-import.service'
+import { DiplomaManualService } from './diploma-manual.service'
 import { DiplomaReadinessService } from './diploma-readiness.service'
 import { DiplomaTemplateController } from './diploma-template.controller'
 import { DiplomaTemplateService } from './diploma-template.service'
@@ -26,6 +27,7 @@ import { DiplomaService } from './diploma.service'
 		DiplomaContextService,
 		DiplomaAutofillService,
 		DiplomaReadinessService,
+		DiplomaManualService,
 		DiplomaGeneratorService,
 		DiplomaTemplateService
 	],

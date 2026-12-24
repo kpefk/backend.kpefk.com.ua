@@ -73,6 +73,7 @@ function diploma(
 		firstNameUk: 'Тест',
 		isHonors: false,
 		status: 'READY' as const,
+		hasOwnSheet: false,
 		studyGroupName: group,
 		specialityName: spec,
 		templateId: `tpl-${group}`,
@@ -118,6 +119,31 @@ describe('DiplomaService.getGradeSheet — розділення по група�
 		])
 		expect(g359.specialityName).toContain('071')
 		expect(g446.specialityName).toContain('274')
+	})
+
+	it('окремо введена відомість не змішується з відомістю групи', async () => {
+		const own = {
+			...diploma('d9', 'Власна', '446', '274 Автомобільний транспорт', [
+				comp(0, 'ОК 1', 'Інша дисципліна', 'EXAM', 'GOOD')
+			]),
+			hasOwnSheet: true
+		}
+		const service = new DiplomaService({
+			diploma: {
+				findMany: jest.fn().mockResolvedValue([own, ...DIPLOMAS])
+			}
+		} as unknown as PrismaService)
+		const { groups } = await service.getGradeSheet('batch-1')
+		expect(
+			groups.map(g => [g.groupName, g.isIndividual, g.rows.length])
+		).toEqual([
+			['359', false, 2],
+			['446', false, 2],
+			['446', true, 1]
+		])
+		expect(groups[2].columns.map(c => c.nameUk)).toEqual([
+			'Інша дисципліна'
+		])
 	})
 
 	it('форма контролю доходить до стовпців (CREDIT для «Фізичне виховання»)', async () => {

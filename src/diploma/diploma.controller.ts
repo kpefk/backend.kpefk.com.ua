@@ -6,8 +6,10 @@ import {
 	HttpCode,
 	HttpStatus,
 	Param,
+	ParseEnumPipe,
 	Patch,
 	Post,
+	Put,
 	Query,
 	Res,
 	UploadedFile,
@@ -37,15 +39,21 @@ import {
 	DiplomaGeneratorService
 } from './diploma-generator.service'
 import { DiplomaImportService } from './diploma-import.service'
+import {
+	DiplomaManualService,
+	type SheetSourceKind
+} from './diploma-manual.service'
 import { DiplomaReadinessService } from './diploma-readiness.service'
 import { DOCX_MIME, sendFile } from './diploma-response'
 import { DiplomaService } from './diploma.service'
 import {
 	ApplyBatchTemplateDto,
 	AssignTemplateDto,
+	CreateDiplomaDto,
 	ImportCommitDto,
 	SetComponentNamesDto,
 	SetGradesDto,
+	SetSheetDto,
 	UpdateDiplomaDto
 } from './dto/diploma.dto'
 
@@ -54,6 +62,12 @@ const DIPLOMA_ROLES = [
 	UserRole.DEPUTY_DIRECTOR,
 	UserRole.ADMINISTRATOR
 ] as const
+
+const SHEET_SOURCE_KINDS: Record<SheetSourceKind, SheetSourceKind> = {
+	plan: 'plan',
+	template: 'template',
+	diploma: 'diploma'
+}
 
 @ApiTags('Дипломи')
 @ApiBearerAuth('access-token')
@@ -66,7 +80,8 @@ export class DiplomaController {
 		private readonly generatorService: DiplomaGeneratorService,
 		private readonly edboEntryService: DiplomaEdboService,
 		private readonly autofillService: DiplomaAutofillService,
-		private readonly readinessService: DiplomaReadinessService
+		private readonly readinessService: DiplomaReadinessService,
+		private readonly manualService: DiplomaManualService
 	) {}
 
 	// ── Import ─────────────────────────────────────────────────────────────────
@@ -247,6 +262,63 @@ export class DiplomaController {
 	@HttpCode(HttpStatus.OK)
 	public listDiplomas(@Query('batchId') batchId?: string) {
 		return this.diplomaService.listDiplomas(batchId)
+	}
+
+	// ── Випускник, якого немає в системі ──────────────────────────────────────
+
+	@ApiOperation({
+		summary: 'ОПП і спільні реквізити для форми ручного диплома'
+	})
+	@ApiQuery({ name: 'batchId', required: false })
+	@Get('form-options')
+	@HttpCode(HttpStatus.OK)
+	public formOptions(@Query('batchId') batchId?: string) {
+		return this.manualService.formOptions(batchId)
+	}
+
+	@ApiOperation({ summary: 'Додати диплом вручну, без XML ЄДЕБО' })
+	@Post()
+	@HttpCode(HttpStatus.CREATED)
+	public create(
+		@Body() dto: CreateDiplomaDto,
+		@Authorized('id') userId: string
+	) {
+		return this.manualService.create(dto, userId)
+	}
+
+	@ApiOperation({ summary: 'Видалити диплом, доданий вручну' })
+	@Delete(':id')
+	@HttpCode(HttpStatus.NO_CONTENT)
+	public async remove(@Param('id') id: string) {
+		await this.manualService.remove(id)
+	}
+
+	@ApiOperation({
+		summary: 'Звідки взяти перелік компонентів: плани, шаблони, дипломи'
+	})
+	@Get(':id/sheet-sources')
+	@HttpCode(HttpStatus.OK)
+	public sheetSources(@Param('id') id: string) {
+		return this.manualService.sheetSources(id)
+	}
+
+	@ApiOperation({ summary: 'Компоненти обраного джерела (без оцінок)' })
+	@Get('sheet-sources/:kind/:sourceId')
+	@HttpCode(HttpStatus.OK)
+	public sheetSourceRows(
+		@Param('kind', new ParseEnumPipe(SHEET_SOURCE_KINDS))
+		kind: SheetSourceKind,
+		@Param('sourceId') sourceId: string
+	) {
+		return this.manualService.sourceRows(kind, sourceId)
+	}
+
+	@ApiOperation({ summary: 'Зберегти відомість диплома цілком' })
+	@Put(':id/sheet')
+	@HttpCode(HttpStatus.OK)
+	public async saveSheet(@Param('id') id: string, @Body() dto: SetSheetDto) {
+		await this.manualService.saveSheet(id, dto)
+		return this.diplomaService.getDiploma(id)
 	}
 
 	// ── Generate ───────────────────────────────────────────────────────────────

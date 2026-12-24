@@ -4,6 +4,8 @@ import { ConfigService } from '@nestjs/config'
 import { EdboService } from '@/edbo/core/edbo.service'
 import { PrismaService } from '@/prisma/prisma.service'
 
+import { documentTypeEn } from './diploma-english'
+
 /**
  * Підтягування з ЄДЕБО документа про освіту, що був підставою для вступу (§6.2.2 додатка),
  * через `POST api/physPersons/documents`. Заповнює `entryDocumentUk/En` та `entryYearEnd`
@@ -57,28 +59,6 @@ export interface EdboAccreditationRecord {
 	certificateProlongInfo: string | null
 	isBadMark: boolean
 }
-
-/** Назва типу укр. → англ. для типових документів про освіту (підстава для вступу). */
-const DOC_TYPE_EN: { match: RegExp; en: string }[] = [
-	{
-		match: /базов\w* середн\w*/i,
-		en: 'Certificate of Basic Secondary Education'
-	},
-	{
-		match: /повн\w* загальн\w* середн\w*/i,
-		en: 'Certificate of Complete General Secondary Education'
-	},
-	{
-		match: /професійн\w*-?технічн\w*/i,
-		en: 'Diploma of Vocational Education'
-	},
-	{
-		match: /фахов\w* молодш\w*/i,
-		en: 'Diploma of Professional Junior Bachelor'
-	},
-	{ match: /молодш\w* спеціаліст/i, en: 'Diploma of Junior Specialist' },
-	{ match: /бакалавр/i, en: "Bachelor's Diploma" }
-]
 
 @Injectable()
 export class DiplomaEdboService {
@@ -457,7 +437,7 @@ export class DiplomaEdboService {
 
 	private formatEn(doc: EdboPhysPersonDocument): string {
 		const typeUk = doc.personDocumentTypeName ?? ''
-		const en = DOC_TYPE_EN.find(m => m.match.test(typeUk))?.en
+		const en = documentTypeEn(typeUk)
 		if (!en) return ''
 
 		const parts: string[] = [en]

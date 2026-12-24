@@ -33,6 +33,20 @@ export interface DiplomaReadiness {
 /** Текст шаблонів, за якими друкуватиметься диплом: з нього видно вжиті теги. */
 export type TemplateTexts = Record<TemplateFileKind, string>
 
+/** Випускника немає в системі: заповнюють не sync і плани, а форма диплома. */
+const OWN_DATA = 'Внесіть у картці диплома, кнопка «Дані для диплома»'
+const OWN_PROGRAM =
+	'Оберіть ОПП у даних диплома; якщо її вибрано, синхронізуйте освітні програми з ЄДЕБО'
+const PROGRAM_TEXTS =
+	'Оберіть ОПП у даних диплома й перевірте тексти в розділі «Освітні програми»'
+const OWN_HINTS: Readonly<Record<string, string>> = {
+	programLengthUk: 'Обчислюється з кредитів відомості: введіть відомість',
+	learningOutcomesUk: PROGRAM_TEXTS,
+	learningOutcomesEn: PROGRAM_TEXTS,
+	accreditationText: OWN_PROGRAM,
+	contactsUk: 'Синхронізуйте інформацію про заклад з ЄДЕБО'
+}
+
 const MAX_NAMES = 5
 
 /** «ОК, ЛК, АК та ще 3» — короткий перелік для підказки. */
@@ -130,7 +144,7 @@ export class DiplomaReadinessService {
 			code: f.key,
 			level: 'missing',
 			message: f.label,
-			hint: f.hint
+			hint: ctx.studentFound ? f.hint : (OWN_HINTS[f.key] ?? OWN_DATA)
 		}))
 
 		issues.push(...this.componentIssues(d, ctx))
@@ -187,7 +201,9 @@ export class DiplomaReadinessService {
 					code: 'components',
 					level: 'missing',
 					message: 'Немає освітніх компонентів (п. 4.3)',
-					hint: 'Натисніть «Заповнити автоматично» або призначте шаблон'
+					hint: ctx.studentFound
+						? 'Натисніть «Заповнити автоматично» або призначте шаблон'
+						: 'Введіть відомість у картці диплома'
 				}
 			]
 		}

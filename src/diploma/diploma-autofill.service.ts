@@ -89,7 +89,11 @@ export class DiplomaAutofillService {
 		}
 
 		const students = await this.contexts.matchStudents(diplomas)
-		const plans = await this.loadPlans([...students.values()])
+		const plans = await this.loadPlans(
+			[...students.values()].flatMap(
+				s => pickAssignment(s).assignment?.versionId ?? []
+			)
+		)
 		const records = await this.loadRecords([...students.values()])
 		const translations = await this.loadTranslations()
 
@@ -225,18 +229,12 @@ export class DiplomaAutofillService {
 		}
 	}
 
-	private async loadPlans(
-		students: readonly DiplomaStudent[]
+	/** Компоненти навчальних планів (ключ — id версії плану). */
+	public async loadPlans(
+		versionIds: readonly string[]
 	): Promise<Map<string, PlanComponent[]>> {
-		const versionIds = [
-			...new Set(
-				students.flatMap(
-					s => pickAssignment(s).assignment?.versionId ?? []
-				)
-			)
-		]
 		const sections = await this.prisma.curriculumSection.findMany({
-			where: { versionId: { in: versionIds } },
+			where: { versionId: { in: [...new Set(versionIds)] } },
 			orderBy: { orderIndex: 'asc' },
 			include: {
 				components: {
@@ -380,7 +378,7 @@ export class DiplomaAutofillService {
 	 * виданих дипломах: у навчальному плані перекладу немає. Переклад з диплома
 	 * має перевагу — його перевірено перед друком.
 	 */
-	private async loadTranslations(): Promise<Map<string, string>> {
+	public async loadTranslations(): Promise<Map<string, string>> {
 		const translated = {
 			where: { nameEn: { not: null } },
 			distinct: ['nameUk', 'nameEn'],

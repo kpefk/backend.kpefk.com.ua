@@ -30,7 +30,8 @@ export interface DiplomaContext {
 export interface CurriculumFacts {
 	totalEcts: number
 	studyDurationMonths: number
-	admissionBasis: AdmissionBasis
+	/** null — для введеного вручну диплома основу вступу не вказано. */
+	admissionBasis: AdmissionBasis | null
 }
 
 export interface AccreditationFacts {
@@ -166,7 +167,7 @@ export function specialityGenitive(name: string): string | null {
 
 /** П. 3.2 додатка: «180 кредитів ЄКТС, 3 роки 10 місяців». */
 export function programLengthUk(curriculum: CurriculumFacts | null): string {
-	if (!curriculum) return ''
+	if (!curriculum?.totalEcts) return ''
 	const credits = Number.isInteger(curriculum.totalEcts)
 		? plural(curriculum.totalEcts, 'кредит', 'кредити', 'кредитів')
 		: `${String(curriculum.totalEcts).replace('.', ',')} кредиту`

@@ -1000,6 +1000,7 @@ model EducationalProgram {
   occupationsEn String? @map("occupations_en")
 
   curricula Curriculum[]
+  diplomas  Diploma[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -3009,6 +3010,17 @@ model Diploma {
   studyDateBegin DateTime? @map("study_date_begin")
   studyDateEnd   DateTime? @map("study_date_end")
 
+  // ── Випускник, якого немає в системі: те, що інакше беремо з картки й плану ──
+  /// ОПП — для акредитації, результатів навчання й професій у додатку.
+  programId             String?             @map("program_id")
+  program               EducationalProgram? @relation(fields: [programId], references: [id], onDelete: SetNull)
+  admissionBasis        AdmissionBasis?     @map("admission_basis") // п. 3.3
+  programDurationMonths Int?                @map("program_duration_months") // п. 3.2; null = за періодом навчання
+  /// Додано вручну, а не з XML-замовлення ЄДЕБО.
+  isManual              Boolean             @default(false) @map("is_manual")
+  /// Відомість введено окремо для цього диплома: шаблон групи її не перезаписує.
+  hasOwnSheet           Boolean             @default(false) @map("has_own_sheet")
+
   // ── Ручний ввід ──
   qualificationWorkTitleUk String?       @map("qualification_work_title_uk")
   qualificationWorkTitleEn String?       @map("qualification_work_title_en")
@@ -3023,6 +3035,7 @@ model Diploma {
 
   @@index([batchId])
   @@index([templateId])
+  @@index([programId])
   @@map("diplomas")
 }
 
